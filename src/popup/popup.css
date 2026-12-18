@@ -1,21 +1,202 @@
 body {
-  font-family: system-ui, -apple-system, Segoe UI, sans-serif;
-  width: 280px;
+  font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;
+  width: 340px;
   margin: 0;
   padding: 14px;
   background: #fff;
-  color: #0f1419;
+  color: #1a1a1b;
 }
 
 h1 {
   font-size: 14px;
   font-weight: 700;
-  margin: 0 0 8px;
+  margin: 0 0 4px;
 }
 
-p {
+.hint {
   font-size: 12px;
   line-height: 1.4;
-  color: #536471;
-  margin: 0;
+  color: #576f76;
+  margin: 0 0 10px;
+}
+
+.bulk {
+  border: 1px solid #ffd0b8;
+  background: #fff6f1;
+  border-radius: 8px;
+  padding: 6px 10px;
+  margin: 0 0 10px;
+}
+
+fieldset {
+  border: 1px solid #edeff1;
+  border-radius: 8px;
+  margin: 0 0 10px;
+  padding: 8px 10px 10px;
+}
+
+legend {
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: #576f76;
+  padding: 0 4px;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+  margin-bottom: 8px;
+}
+
+.check {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  margin: 6px 0;
+}
+
+input[type='text'],
+select {
+  font: inherit;
+  padding: 5px 7px;
+  border: 1px solid #ccd5d8;
+  border-radius: 6px;
+  background: #fff;
+  color: inherit;
+}
+
+input[type='text']:focus,
+select:focus {
+  outline: 2px solid #ff4500;
+  outline-offset: -1px;
+}
+
+input[type='checkbox'] {
+  accent-color: #ff4500;
+}
+
+small {
+  display: block;
+  font-size: 11px;
+  line-height: 1.35;
+  color: #576f76;
+}
+
+.footer {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+#status {
+  font-size: 12px;
+  color: rgb(0, 140, 90);
+}
+
+.row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.inline {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 4px 0;
+}
+
+.preview {
+  font-family: ui-monospace, Consolas, monospace;
+  color: #1a1a1b;
+  word-break: break-all;
+}
+
+kbd {
+  font-family: ui-monospace, Consolas, monospace;
+  font-size: 12px;
+  padding: 2px 6px;
+  border: 1px solid #ccd5d8;
+  border-bottom-width: 2px;
+  border-radius: 4px;
+  background: #f6f7f8;
+}
+
+.secondary,
+.primary {
+  font: inherit;
+  font-size: 12px;
+  padding: 4px 10px;
+  border: 1px solid #ccd5d8;
+  border-radius: 9999px;
+  background: #fff;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.secondary:hover {
+  background: #f6f7f8;
+}
+
+.primary {
+  border-color: #ff4500;
+  background: #ff4500;
+  color: #fff;
+  font-weight: 600;
+}
+
+.primary:hover {
+  background: #e03d00;
+}
+
+.primary:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.version {
+  margin-left: auto;
+  font-size: 11px;
+  color: #878a8c;
+}
+
+@media (prefers-color-scheme: dark) {
+  body {
+    background: #1a1a1b;
+    color: #d7dadc;
+  }
+
+  fieldset {
+    border-color: #343536;
+  }
+
+  .bulk {
+    background: #2a1d17;
+    border-color: #5a3320;
+  }
+
+  input[type='text'],
+  select,
+  .secondary,
+  kbd {
+    background: #272729;
+    border-color: #474748;
+    color: inherit;
+  }
+
+  .preview {
+    color: #d7dadc;
+  }
+
+  .hint,
+  legend,
+  small {
+    color: #a3a7aa;
+  }
 }

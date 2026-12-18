@@ -1,115 +1,91 @@
 # Reddit Downloader
 
-A Chrome extension that adds a download button to Reddit posts so you can save available images and videos with one click.
-
-## Overview
-
-`Reddit Downloader` injects a lightweight action button into Reddit post UI. When a post has downloadable media, the extension sends a download request to the background service worker, which saves files using Chrome's native `downloads` API.
+A Chrome extension that adds a download button to Reddit posts and comments, so you can save images, galleries, GIFs and videos (with sound) in one click.
 
 ## Features
 
-- One-click media download from Reddit posts
-- Supports common Reddit media hosts:
-  - `i.redd.it`
-  - `v.redd.it`
-  - `preview.redd.it`
-  - `external-preview.redd.it`
-- Handles image and video posts
-- Clean filename generation based on post ID and author
-- Minimal UI with clear button states (idle, loading, success, error)
-- Manifest V3 + TypeScript + Vite setup
+- One-click download from posts on `www.reddit.com`, `old.reddit.com` and the other Reddit subdomains
+- Reddit videos saved **with sound**: the video and audio tracks are combined locally (FFmpeg.wasm, no re-encoding)
+- Galleries, images pasted inside text posts, crossposts and comment images/GIFs
+- External hosts: RedGifs, Streamable, Imgur (`.gifv` → `.mp4`) and Giphy
+- **Shift+click or right-click** the button to choose single files from a gallery
+- **Right-click menu** on any Reddit page: "Download media from this post"
+- **Keyboard shortcut** (`Alt+Shift+D` by default) for the post under the pointer
+- **Bulk download** of every post loaded on the page, from the popup
+- Settings (popup or extension options):
+  - button on every post or only on posts with media; buttons on comments
+  - original images or Reddit previews; best / medium / smallest video
+  - file name template: `{author} {postId} {subreddit} {title} {n} {type} {date} {postDate}`
+  - subfolder in Downloads, with `{subreddit}` and `{author}` (e.g. `Reddit/{subreddit}`)
+  - galleries as one `.zip`, a `.json` with the post's metadata, "ask where to save"
+  - history of downloaded posts (buttons marked as downloaded), error messages, debug log
+- Messages in English, Brazilian Portuguese and European Portuguese
 
 ## Requirements
 
 - Node.js 18+
-- npm
-- Google Chrome (or Chromium-based browser with MV3 support)
+- Google Chrome (or a Chromium-based browser with Manifest V3 and offscreen documents)
 
-## Installation (Developer Mode)
-
-1. Install dependencies and build the extension:
+## Installation (developer mode)
 
 ```bash
 npm install
 npm run build
 ```
 
-2. Open Chrome and go to `chrome://extensions`
-3. Enable **Developer mode**
-4. Click **Load unpacked**
-5. Select the generated `dist/` folder
-
-## Usage
-
-1. Open `https://www.reddit.com/`
-2. Navigate to a post that contains downloadable media
-3. Click the download button added by the extension
-4. File is saved through Chrome Downloads
+Then open `chrome://extensions`, enable **Developer mode**, click **Load unpacked** and select `dist/`.
 
 ## Development
 
-Run local development watcher:
-
 ```bash
-npm run dev
+npm run dev        # Vite watcher
+npm run typecheck  # TypeScript
+npm test           # Vitest (parser, DOM detection, naming, DASH, zip)
+npm run build      # production build in dist/
 ```
 
-Run TypeScript checks:
+## Project structure
 
-```bash
-npm run typecheck
 ```
-
-Create production build:
-
-```bash
-npm run build
-```
-
-## Project Structure
-
-```text
 src/
-├── manifest.json
-├── background/
-│   └── index.ts              # Service worker, handles chrome.downloads
-├── content/
-│   ├── index.ts              # Reddit host bootstrap
-│   └── content.css           # Content styles for injected button
-├── modules/
-│   ├── reddit/
-│   │   └── content.ts        # Reddit media detection + button injection
-│   └── shared/
-│       └── download.ts       # Runtime message helper for downloads
-└── popup/
-    ├── index.html
-    ├── popup.css
-    └── popup.ts
+├── background/index.ts      # downloads, RedGifs/Streamable resolution, jobs, context menu, shortcut
+├── content/                 # content script entry and styles
+├── offscreen/               # video + audio mux and gallery zip, outside the page
+├── popup/                   # settings, history, bulk download
+└── modules/
+    ├── reddit/
+    │   ├── content.ts       # buttons, menus, downloads, bulk, messages
+    │   ├── detect.ts        # posts, comments, IDs and action bars (new, old and shreddit layouts)
+    │   ├── dom-media.ts     # media read from the page (fallback, comments)
+    │   ├── parser.ts        # media read from the post JSON (pure, tested)
+    │   ├── urls.ts          # host checks and URL normalization
+    │   ├── dash.ts          # DASH manifest: renditions and audio
+    │   ├── mux.ts           # FFmpeg.wasm mux
+    │   └── naming.ts        # file name and folder templates, metadata
+    └── shared/              # settings, history, i18n, toasts/menus, downloads, zip
+public/_locales/             # en, pt_BR, pt_PT
+tests/                       # Vitest suites
 ```
 
 ## Permissions
 
-- `downloads`
-- `https://reddit.com/*`
-- `https://www.reddit.com/*`
-- `https://i.redd.it/*`
-- `https://v.redd.it/*`
-- `https://preview.redd.it/*`
-- `https://external-preview.redd.it/*`
+- `downloads`: save files
+- `storage`: settings and download history
+- `offscreen`: combine video/audio and build zip files off the page
+- `contextMenus`: right-click entry
+- Hosts: Reddit (`reddit.com`, `*.reddit.com`, `*.redd.it`), RedGifs and Streamable APIs, `i.imgur.com`, `*.giphy.com`
 
 ## Troubleshooting
 
-- **No download button appears:** reload the page and confirm the post contains media.
-- **Download fails:** open the post page directly and try again.
-- **Extension changes not applied:** rebuild and reload the extension in `chrome://extensions`.
+- **No button appears:** reload the page. With "only posts with media" enabled, text posts have no button.
+- **A download fails:** turn on "debug log" in the popup and check the page console (`[RDT]` lines).
+- **"The extension was updated":** reload the Reddit tab after reloading the extension.
 
 ## Privacy
 
-- No login required
-- No external backend service
-- No analytics/tracking in extension code
+- No login required, no backend, no analytics
+- Requests go only to Reddit and to the host of the media you download
 
 ## Legal
 
-Use this extension for personal and lawful purposes only.
-You are responsible for complying with Reddit terms and respecting creator rights and copyright.
+Use this extension for personal and lawful purposes only. You are responsible for complying with Reddit's terms and respecting creators' rights and copyright.

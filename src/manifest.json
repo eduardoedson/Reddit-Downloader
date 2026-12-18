@@ -1,8 +1,9 @@
 {
   "manifest_version": 3,
-  "name": "Reddit Downloader",
-  "version": "0.1.1",
-  "description": "Download media from Reddit with one click.",
+  "name": "__MSG_extName__",
+  "version": "0.2.0",
+  "description": "__MSG_extDescription__",
+  "default_locale": "en",
   "icons": {
     "16": "icons/icon16.png",
     "32": "icons/icon32.png",
@@ -11,34 +12,56 @@
   },
   "action": {
     "default_popup": "src/popup/index.html",
-    "default_title": "Reddit Downloader",
+    "default_title": "__MSG_extName__",
     "default_icon": {
       "16": "icons/icon16.png",
       "32": "icons/icon32.png",
       "48": "icons/icon48.png"
     }
   },
+  "options_ui": {
+    "page": "src/popup/index.html",
+    "open_in_tab": false
+  },
   "background": {
     "service_worker": "src/background/index.ts",
     "type": "module"
   },
+  "content_security_policy": {
+    "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'"
+  },
   "content_scripts": [
     {
-      "matches": ["https://www.reddit.com/*", "https://reddit.com/*"],
+      "matches": ["https://reddit.com/*", "https://*.reddit.com/*"],
       "js": ["src/content/index.ts"],
       "css": ["src/content/content.css"],
       "run_at": "document_idle"
     }
   ],
-  "permissions": ["downloads"],
+  "permissions": ["downloads", "offscreen", "storage", "contextMenus"],
   "host_permissions": [
     "https://reddit.com/*",
-    "https://www.reddit.com/*",
-    "https://i.redd.it/*",
-    "https://v.redd.it/*",
-    "https://preview.redd.it/*",
-    "https://external-preview.redd.it/*",
+    "https://*.reddit.com/*",
+    "https://*.redd.it/*",
     "https://redgifs.com/*",
-    "https://*.redgifs.com/*"
-  ]
+    "https://*.redgifs.com/*",
+    "https://streamable.com/*",
+    "https://*.streamable.com/*",
+    "https://i.imgur.com/*",
+    "https://*.giphy.com/*"
+  ],
+  "web_accessible_resources": [
+    {
+      "resources": ["ffmpeg/*", "assets/*.js"],
+      "matches": ["https://reddit.com/*", "https://*.reddit.com/*"]
+    }
+  ],
+  "commands": {
+    "download-post": {
+      "suggested_key": {
+        "default": "Alt+Shift+D"
+      },
+      "description": "__MSG_commandDescription__"
+    }
+  }
 }

@@ -1,0 +1,248 @@
+{
+  "extName": {
+    "message": "Reddit Downloader"
+  },
+  "extDescription": {
+    "message": "Baixe imagens, galerias, GIFs e vídeos (com som) do Reddit com um clique."
+  },
+  "commandDescription": {
+    "message": "Baixar a mídia do post sob o cursor"
+  },
+  "contextMenuTitle": {
+    "message": "Baixar mídia deste post"
+  },
+  "buttonLabel": {
+    "message": "Baixar mídia (Shift+clique ou botão direito para escolher)"
+  },
+  "commentButtonLabel": {
+    "message": "Baixar a mídia deste comentário"
+  },
+  "buttonText": {
+    "message": "Baixar"
+  },
+  "buttonLoading": {
+    "message": "Baixando"
+  },
+  "buttonDone": {
+    "message": "Baixado"
+  },
+  "buttonError": {
+    "message": "Falhou"
+  },
+  "buttonAlreadyDownloaded": {
+    "message": "Já baixado – clique para baixar de novo"
+  },
+  "menuAll": {
+    "message": "Baixar tudo ($P1$)",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "menuPhoto": {
+    "message": "Imagem $P1$",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "menuVideo": {
+    "message": "Vídeo $P1$",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "toastStarted": {
+    "message": "Baixando…"
+  },
+  "toastDone": {
+    "message": "Download concluído."
+  },
+  "errorReload": {
+    "message": "A extensão foi atualizada. Recarregue a página e tente de novo."
+  },
+  "errorFailed": {
+    "message": "Falha no download: $P1$",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "errorNoMedia": {
+    "message": "Nenhuma mídia para baixar encontrada neste post."
+  },
+  "errorNoTarget": {
+    "message": "Aponte para um post (ou clique com o botão direito nele) para baixar a mídia."
+  },
+  "errorSomeFailed": {
+    "message": "$P1$ de $P2$ download(s) falharam:",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      },
+      "p2": {
+        "content": "$2"
+      }
+    }
+  },
+  "bulkNothing": {
+    "message": "Não há posts novos para baixar nesta página."
+  },
+  "bulkProgress": {
+    "message": "Baixando posts: $P1$ de $P2$…",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      },
+      "p2": {
+        "content": "$2"
+      }
+    }
+  },
+  "bulkDone": {
+    "message": "Concluído: $P1$ arquivo(s) de $P2$ post(s). Falhas: $P3$.",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      },
+      "p2": {
+        "content": "$2"
+      },
+      "p3": {
+        "content": "$3"
+      }
+    }
+  },
+  "popupHint": {
+    "message": "Clique no botão de download de um post. Shift+clique ou botão direito para escolher imagens de uma galeria."
+  },
+  "bulkStart": {
+    "message": "Baixar todos"
+  },
+  "bulkSkipLabel": {
+    "message": "Pular posts já baixados"
+  },
+  "bulkCount": {
+    "message": "$P1$ post(s) carregados nesta página, $P2$ ainda não baixados.",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      },
+      "p2": {
+        "content": "$2"
+      }
+    }
+  },
+  "bulkRunning": {
+    "message": "Baixando…"
+  },
+  "sectionButton": {
+    "message": "Botão"
+  },
+  "buttonModeLabel": {
+    "message": "Mostrar o botão em"
+  },
+  "buttonModeAll": {
+    "message": "Todos os posts"
+  },
+  "buttonModeMedia": {
+    "message": "Só posts com mídia"
+  },
+  "commentButtonsLabel": {
+    "message": "Também em comentários com imagens ou GIFs"
+  },
+  "sectionFiles": {
+    "message": "Arquivos"
+  },
+  "photoQualityLabel": {
+    "message": "Imagens"
+  },
+  "photoOriginal": {
+    "message": "Original"
+  },
+  "photoPreview": {
+    "message": "Prévia do Reddit"
+  },
+  "videoQualityLabel": {
+    "message": "Vídeos"
+  },
+  "videoBest": {
+    "message": "Melhor"
+  },
+  "videoMedium": {
+    "message": "Média"
+  },
+  "videoSmallest": {
+    "message": "Menor"
+  },
+  "filenameLabel": {
+    "message": "Nome do arquivo"
+  },
+  "filenameHelp": {
+    "message": "Variáveis: {author} {postId} {subreddit} {title} {n} {type} {date} {postDate}"
+  },
+  "subfolderLabel": {
+    "message": "Subpasta em Downloads"
+  },
+  "subfolderPlaceholder": {
+    "message": "ex.: Reddit/{subreddit}"
+  },
+  "zipLabel": {
+    "message": "Salvar galerias como arquivo .zip"
+  },
+  "metadataLabel": {
+    "message": "Salvar um .json com título, autor e link"
+  },
+  "saveAsLabel": {
+    "message": "Perguntar onde salvar cada arquivo"
+  },
+  "sectionHistory": {
+    "message": "Histórico"
+  },
+  "rememberLabel": {
+    "message": "Marcar posts já baixados"
+  },
+  "clearHistory": {
+    "message": "Limpar"
+  },
+  "historyCount": {
+    "message": "$P1$ post(s) no histórico",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "sectionShortcut": {
+    "message": "Atalho de teclado"
+  },
+  "shortcutChange": {
+    "message": "Alterar"
+  },
+  "shortcutHelp": {
+    "message": "Baixa o post sob o cursor, ou o que está no meio da tela."
+  },
+  "shortcutNone": {
+    "message": "Não definido"
+  },
+  "sectionOther": {
+    "message": "Outros"
+  },
+  "alertsLabel": {
+    "message": "Mostrar mensagem quando um download falhar"
+  },
+  "debugLabel": {
+    "message": "Log de depuração no console da página"
+  },
+  "resetDefaults": {
+    "message": "Restaurar padrões"
+  },
+  "saved": {
+    "message": "Salvo"
+  }
+}

@@ -1,1107 +1,667 @@
-import { requestDownload } from '../shared/download';
+import { BoundedMap } from '../shared/bounded-map';
+import { requestDownload, runJob, type DownloadResult } from '../shared/download';
+import { sanitizeFilename } from '../shared/filename';
+import { isDownloaded, markDownloaded, watchHistory } from '../shared/history';
+import { t } from '../shared/i18n';
+import { MSG_BULK_COUNT, MSG_BULK_DOWNLOAD, MSG_COMMAND_DOWNLOAD, MSG_CONTEXT_DOWNLOAD } from '../shared/messages';
+import { getSettings, watchSettings, type Settings } from '../shared/settings';
+import {
+  createDownloadButton,
+  setButtonProgress,
+  setButtonState,
+  showMenu,
+  showToast,
+  type MenuEntry,
+  type ToastKind,
+} from '../shared/ui';
+import {
+  COMMENT_SELECTOR,
+  POST_SELECTOR,
+  closestTarget,
+  findActionBar,
+  findCommentActionBar,
+  getAuthor,
+  getCommentId,
+  getDepth,
+  getPermalink,
+  getPostId,
+  getPostInfo,
+  postLooksLikeMedia,
+} from './detect';
+import { collectCommentMedia, collectEmbedMedia, collectPostMediaFromDom, commentHasMedia } from './dom-media';
+import { filenameFor, folderFor, metadataFor, postBaseName } from './naming';
+import { postFromPayload, postMediaFromJson } from './parser';
+import type { RedditMediaItem, RedditPostMedia } from './types';
+import { needsResolution, originalImageUrl } from './urls';
 
-const POST_SELECTOR =
-  'shreddit-post, article[data-testid="post-container"], div[data-testid="post-container"], article';
+type TargetKind = 'post' | 'comment';
 
-let redditModuleStarted = false;
-
-const injectedPosts = new WeakSet<HTMLElement>();
-
-interface RedditMediaItem {
-  url: string;
-  type: 'video' | 'photo';
+interface Pick {
+  item: RedditMediaItem;
+  /** Position within the post, used for {n} in the file name. */
+  index: number;
 }
 
-interface RedditPostMedia {
-  postId: string;
-  author: string;
-  media: RedditMediaItem[];
+let started = false;
+let lastContextTarget: Element | null = null;
+let lastHovered: Element | null = null;
+let bulkRunning = false;
+
+// Each post is resolved once per tab. Failed JSON requests are not retried
+// for a while, so a click never turns into a burst of requests to Reddit.
+const mediaCache = new BoundedMap<string, RedditPostMedia>(400);
+const jsonFailures = new BoundedMap<string, number>(400);
+const inflight = new Map<string, Promise<RedditPostMedia | null>>();
+const JSON_RETRY_MS = 30_000;
+const DOM_WAIT_MS = 3000;
+const BULK_CONCURRENCY = 2;
+
+// ---------------------------------------------------------------------------
+// Logging and messages
+// ---------------------------------------------------------------------------
+
+function debugLog(...args: unknown[]): void {
+  if (getSettings().debugLogging) console.info('[RDT]', ...args);
 }
 
-interface RedditListingResponse {
-  data?: {
-    children?: Array<{
-      data?: RedditPostJson;
-    }>;
-  };
+function notify(message: string, kind: ToastKind = 'error'): void {
+  if (kind === 'error' && !getSettings().showErrorAlerts) return;
+  showToast(message, kind);
 }
 
-interface RedditPostJson {
-  id?: string;
-  author?: string;
-  url?: string;
-  url_overridden_by_dest?: string;
-  permalink?: string;
-  is_video?: boolean;
-  post_hint?: string;
-  media?: RedditMediaJson | null;
-  secure_media?: RedditMediaJson | null;
-  preview?: RedditPreviewJson | null;
-  gallery_data?: {
-    items?: Array<{
-      media_id?: string;
-      id?: number;
-    }>;
-  };
-  media_metadata?: Record<string, RedditMediaMetadataJson>;
-  crosspost_parent_list?: RedditPostJson[];
+function errorMessage(error: unknown): string {
+  const message = error instanceof Error ? error.message : String(error);
+  return /context invalidated/i.test(message) ? t('errorReload') : t('errorFailed', message);
 }
 
-interface RedditMediaJson {
-  reddit_video?: {
-    fallback_url?: string;
-    dash_url?: string;
-    hls_url?: string;
-    scrubber_media_url?: string;
-  };
-  oembed?: {
-    html?: string;
-    provider_name?: string;
-  };
-}
+// ---------------------------------------------------------------------------
+// Resolving media
+// ---------------------------------------------------------------------------
 
-interface RedditPreviewJson {
-  images?: Array<{
-    source?: {
-      url?: string;
-      width?: number;
-      height?: number;
-    };
-    resolutions?: Array<{
-      url?: string;
-      width?: number;
-      height?: number;
-    }>;
-  }>;
-  reddit_video_preview?: {
-    fallback_url?: string;
-    dash_url?: string;
-    hls_url?: string;
-    scrubber_media_url?: string;
-  };
-}
+async function fetchPostJson(post: HTMLElement, postId: string): Promise<RedditPostMedia | null> {
+  const failedAt = jsonFailures.get(postId);
+  if (failedAt && Date.now() - failedAt < JSON_RETRY_MS) return null;
 
-interface RedditMediaMetadataJson {
-  status?: string;
-  e?: string;
-  m?: string;
-  s?: {
-    u?: string;
-    gif?: string;
-    mp4?: string;
-    x?: number;
-    y?: number;
-  };
-  p?: Array<{
-    u?: string;
-    x?: number;
-    y?: number;
-  }>;
-}
-
-const TEXT_DOWNLOAD = 'Download';
-const TEXT_LOADING = 'Loading...';
-const TEXT_DOWNLOADED = 'Downloaded';
-
-function decodeHtmlUrl(rawUrl: string): string {
-  const textarea = document.createElement('textarea');
-
-  textarea.innerHTML = rawUrl;
-
-  return textarea.value.replace(/&amp;/g, '&');
-}
-
-function normalizeMediaUrl(rawUrl: string): string | null {
-  if (!rawUrl) return null;
-
-  const decoded = decodeHtmlUrl(rawUrl.trim());
-
-  if (!decoded || decoded.startsWith('blob:') || decoded.startsWith('data:')) return null;
-
-  try {
-    return new URL(decoded, window.location.origin).toString();
-  } catch {
-    return null;
-  }
-}
-
-function isMediaHost(rawUrl: string): boolean {
-  try {
-    const host = new URL(rawUrl).hostname.toLowerCase();
-
-    return (
-      host === 'i.redd.it' ||
-      host === 'v.redd.it' ||
-      host.endsWith('.redd.it') ||
-      host.endsWith('redd.it') ||
-      host.endsWith('redditmedia.com') ||
-      host.endsWith('reddituploads.com')
-    );
-  } catch {
-    return false;
-  }
-}
-
-function isRedgifsUrl(rawUrl: string): boolean {
-  try {
-    const host = new URL(rawUrl).hostname.toLowerCase();
-
-    return host === 'redgifs.com' || host.endsWith('.redgifs.com');
-  } catch {
-    return false;
-  }
-}
-
-function normalizeRedgifsUrl(rawUrl: string): string | null {
-  const url = normalizeMediaUrl(rawUrl);
-
-  if (!url || !isRedgifsUrl(url)) return null;
-
-  try {
-    const match = new URL(url).pathname.match(/^\/(?:watch|ifr)\/([a-z0-9_-]+)/i);
-
-    return match ? `https://www.redgifs.com/watch/${match[1].toLowerCase()}` : null;
-  } catch {
-    return null;
-  }
-}
-
-function isLikelyPhotoUrl(rawUrl: string): boolean {
-  try {
-    const url = new URL(rawUrl);
-    const path = url.pathname.toLowerCase();
-
-    return (
-      /\.(jpg|jpeg|png|webp|gif)(\?|$)/i.test(path) ||
-      url.hostname.toLowerCase().includes('redd.it') ||
-      url.hostname.toLowerCase().includes('redditmedia.com')
-    );
-  } catch {
-    return false;
-  }
-}
-
-function isLikelyVideoUrl(rawUrl: string): boolean {
-  try {
-    const url = new URL(rawUrl);
-    const path = url.pathname.toLowerCase();
-
-    return /\.(mp4|webm|m3u8|mpd)(\?|$)/i.test(path) || url.hostname.toLowerCase() === 'v.redd.it';
-  } catch {
-    return false;
-  }
-}
-
-function addMediaItem(
-  media: Map<string, RedditMediaItem>,
-  rawUrl: string | null | undefined,
-  type: 'video' | 'photo',
-): void {
-  if (!rawUrl) return;
-
-  const url = normalizeMediaUrl(rawUrl);
-
-  if (!url || !isMediaHost(url)) return;
-
-  if (!media.has(url)) {
-    media.set(url, {
-      url,
-      type,
-    });
-  }
-}
-
-function extractUrlsFromSrcset(srcset: string | null | undefined): string[] {
-  if (!srcset) return [];
-
-  return srcset
-    .split(',')
-    .map((part) => part.trim().split(/\s+/)[0])
-    .map((url) => normalizeMediaUrl(url))
-    .filter((url): url is string => !!url);
-}
-
-function getMediaRoot(post: HTMLElement): HTMLElement {
-  const selectors = [
-    '[slot="post-media-container"]',
-    '[data-testid="post-image"]',
-    '[data-testid="post-video"]',
-    'shreddit-player',
-    'gallery-carousel',
-    'media-telemetry-observer',
-    'figure',
-  ];
-
-  for (const selector of selectors) {
-    const root = post.querySelector<HTMLElement>(selector);
-
-    if (root) return root;
-  }
-
-  return post;
-}
-
-function getPostId(post: HTMLElement): string | null {
-  const thingId = post.getAttribute('thingid') || post.getAttribute('thing-id');
-
-  if (thingId) {
-    const thingIdMatch = thingId.match(/t3_([a-z0-9]+)/i);
-
-    if (thingIdMatch) return thingIdMatch[1];
-
-    if (/^[a-z0-9]+$/i.test(thingId)) return thingId;
-  }
-
-  const links = post.querySelectorAll<HTMLAnchorElement>('a[href*="/comments/"]');
-
-  for (const link of Array.from(links)) {
-    const match = link.getAttribute('href')?.match(/\/comments\/([a-z0-9]+)(?:\/|$)/i);
-
-    if (match) return match[1];
-  }
-
-  const permalink =
-    post.getAttribute('permalink') ||
-    post.getAttribute('data-permalink') ||
-    post.getAttribute('content-href');
-
-  const permalinkMatch = permalink?.match(/\/comments\/([a-z0-9]+)(?:\/|$)/i);
-
-  if (permalinkMatch) return permalinkMatch[1];
-
-  const id = post.getAttribute('id');
-  const idMatch = id?.match(/t3_([a-z0-9]+)/i);
-
-  if (idMatch) return idMatch[1];
-
-  return null;
-}
-
-function getPermalink(post: HTMLElement): string | null {
-  const direct =
-    post.getAttribute('permalink') ||
-    post.getAttribute('data-permalink') ||
-    post.getAttribute('content-href');
-
-  if (direct && direct.includes('/comments/')) {
-    return new URL(direct, window.location.origin).toString();
-  }
-
-  const links = post.querySelectorAll<HTMLAnchorElement>('a[href*="/comments/"]');
-
-  for (const link of Array.from(links)) {
-    const href = link.getAttribute('href');
-
-    if (href) return new URL(href, window.location.origin).toString();
-  }
-
-  const postId = getPostId(post);
-
-  if (postId) return `https://www.reddit.com/comments/${postId}/`;
-
-  return null;
-}
-
-function getAuthor(post: HTMLElement): string {
-  const directAuthor =
-    post.getAttribute('author') ||
-    post.getAttribute('data-author') ||
-    post.getAttribute('author-name');
-
-  if (directAuthor) return directAuthor.replace(/^u\//i, '');
-
-  const links = post.querySelectorAll<HTMLAnchorElement>('a[href*="/user/"], a[href*="/u/"]');
-
-  for (const link of Array.from(links)) {
-    const href = link.getAttribute('href') || '';
-    const match = href.match(/\/(?:user|u)\/([^/?#]+)/i);
-
-    if (match) return decodeURIComponent(match[1]);
-  }
-
-  return 'reddit';
-}
-
-function collectPostMediaFromDom(post: HTMLElement): RedditPostMedia | null {
-  const postId = getPostId(post);
-
-  if (!postId) return null;
-
-  const root = getMediaRoot(post);
-  const media = new Map<string, RedditMediaItem>();
-
-  const videos = root.querySelectorAll<HTMLVideoElement>('video');
-
-  for (const video of Array.from(videos)) {
-    const candidates = [
-      video.currentSrc,
-      video.src,
-      video.getAttribute('src'),
-      video.getAttribute('data-src'),
-    ];
-
-    const sourceTags = video.querySelectorAll<HTMLSourceElement>('source[src]');
-
-    for (const source of Array.from(sourceTags)) {
-      candidates.push(source.src);
-      candidates.push(source.getAttribute('src'));
-    }
-
-    for (const candidate of candidates) {
-      const url = normalizeMediaUrl(candidate || '');
-
-      if (!url || !isMediaHost(url)) continue;
-
-      if (isLikelyVideoUrl(url)) {
-        addMediaItem(media, url, 'video');
-        break;
-      }
-    }
-  }
-
-  const videoLikeElements = root.querySelectorAll<HTMLElement>(
-    'shreddit-player, shreddit-async-loader, media-telemetry-observer, source',
-  );
-
-  for (const element of Array.from(videoLikeElements)) {
-    const candidates = [
-      element.getAttribute('src'),
-      element.getAttribute('data-src'),
-      element.getAttribute('source'),
-      element.getAttribute('url'),
-      element.getAttribute('fallback-url'),
-      element.getAttribute('data-url'),
-    ];
-
-    for (const candidate of candidates) {
-      const url = normalizeMediaUrl(candidate || '');
-
-      if (!url || !isMediaHost(url)) continue;
-
-      if (isLikelyVideoUrl(url)) {
-        addMediaItem(media, url, 'video');
-      }
-    }
-  }
-
-  const videosFound = Array.from(media.values()).filter((item) => item.type === 'video');
-
-  if (videosFound.length > 0) {
-    return {
-      postId,
-      author: getAuthor(post),
-      media: videosFound,
-    };
-  }
-
-  const images = root.querySelectorAll<HTMLImageElement>('img');
-
-  for (const image of Array.from(images)) {
-    const candidates = [
-      image.currentSrc,
-      image.src,
-      image.getAttribute('src'),
-      image.getAttribute('data-src'),
-      image.getAttribute('data-lazy-src'),
-      image.getAttribute('loading-src'),
-      ...extractUrlsFromSrcset(image.srcset),
-      ...extractUrlsFromSrcset(image.getAttribute('srcset')),
-    ];
-
-    const validCandidates = candidates
-      .map((candidate) => normalizeMediaUrl(candidate || ''))
-      .filter((candidate): candidate is string => {
-        return !!candidate && isMediaHost(candidate) && isLikelyPhotoUrl(candidate);
-      });
-
-    const bestCandidate = validCandidates[validCandidates.length - 1] || validCandidates[0];
-
-    if (bestCandidate) {
-      addMediaItem(media, bestCandidate, 'photo');
-    }
-  }
-
-  const links = root.querySelectorAll<HTMLAnchorElement>('a[href]');
-
-  for (const link of Array.from(links)) {
-    const url = normalizeMediaUrl(link.href);
-
-    if (!url || !isMediaHost(url)) continue;
-
-    if (isLikelyVideoUrl(url)) {
-      addMediaItem(media, url, 'video');
-      continue;
-    }
-
-    if (isLikelyPhotoUrl(url)) {
-      addMediaItem(media, url, 'photo');
-    }
-  }
-
-  const items = Array.from(media.values());
-  const finalVideos = items.filter((item) => item.type === 'video');
-
-  if (finalVideos.length > 0) {
-    return {
-      postId,
-      author: getAuthor(post),
-      media: finalVideos,
-    };
-  }
-
-  const finalPhotos = items.filter((item) => item.type === 'photo');
-
-  if (finalPhotos.length === 0) return null;
-
-  return {
-    postId,
-    author: getAuthor(post),
-    media: finalPhotos,
-  };
-}
-
-function getBestPreviewImage(preview: RedditPreviewJson | null | undefined): string | null {
-  const image = preview?.images?.[0];
-
-  if (!image) return null;
-
-  const resolutions = image.resolutions || [];
-  const largestResolution = resolutions[resolutions.length - 1];
-
-  return largestResolution?.url || image.source?.url || null;
-}
-
-function getGalleryImageUrl(metadata: RedditMediaMetadataJson | undefined): string | null {
-  if (!metadata) return null;
-
-  const raw =
-    metadata.s?.mp4 ||
-    metadata.s?.gif ||
-    metadata.s?.u ||
-    metadata.p?.[metadata.p.length - 1]?.u ||
-    null;
-
-  return raw ? decodeHtmlUrl(raw) : null;
-}
-
-function collectMediaFromPostJson(json: RedditPostJson): RedditMediaItem[] {
-  const media = new Map<string, RedditMediaItem>();
-
-  addMediaItem(media, json.media?.reddit_video?.fallback_url, 'video');
-  addMediaItem(media, json.secure_media?.reddit_video?.fallback_url, 'video');
-  addMediaItem(media, json.preview?.reddit_video_preview?.fallback_url, 'video');
-
-  const redgifsCandidates = [
-    json.url_overridden_by_dest,
-    json.url,
-    extractRedgifsUrlFromOembed(json.secure_media?.oembed?.html),
-    extractRedgifsUrlFromOembed(json.media?.oembed?.html),
-  ];
-
-  for (const candidate of redgifsCandidates) {
-    if (!candidate) continue;
-
-    const url = normalizeRedgifsUrl(candidate);
-
-    if (url && !media.has(url)) {
-      media.set(url, { url, type: 'video' });
-    }
-  }
-
-  const redgifsVideos = Array.from(media.values()).filter((item) => isRedgifsUrl(item.url));
-
-  // Reddit can expose its own playable preview alongside the original RedGifs
-  // post. They represent the same clip, and the preview may redirect to HTML.
-  if (redgifsVideos.length > 0) return redgifsVideos;
-
-  if (json.url && isMediaHost(json.url) && (json.is_video || isLikelyVideoUrl(json.url))) {
-    addMediaItem(media, json.url, 'video');
-  }
-
-  const videos = Array.from(media.values()).filter((item) => item.type === 'video');
-
-  if (videos.length > 0) {
-    return videos;
-  }
-
-  for (const crosspost of json.crosspost_parent_list || []) {
-    const crosspostMedia = collectMediaFromPostJson(crosspost);
-
-    for (const item of crosspostMedia) {
-      media.set(item.url, item);
-    }
-  }
-
-  const crosspostVideos = Array.from(media.values()).filter((item) => item.type === 'video');
-
-  if (crosspostVideos.length > 0) return crosspostVideos;
-
-  if (json.gallery_data?.items?.length && json.media_metadata) {
-    for (const item of json.gallery_data.items) {
-      if (!item.media_id) continue;
-
-      const metadata = json.media_metadata[item.media_id];
-      const galleryUrl = getGalleryImageUrl(metadata); // já decodificado
-
-      if (!galleryUrl) continue;
-
-      const type = metadata?.e === 'AnimatedImage' || metadata?.s?.mp4 ? 'video' : 'photo';
-
-      addMediaItem(media, galleryUrl, type);
-    }
-  }
-
-  const galleryItems = Array.from(media.values());
-  const galleryVideos = galleryItems.filter((item) => item.type === 'video');
-
-  if (galleryVideos.length > 0) {
-    return galleryVideos;
-  }
-
-  if (json.url && isMediaHost(json.url) && isLikelyPhotoUrl(json.url)) {
-    addMediaItem(media, json.url, 'photo');
-  }
-
-  const hasAnyMedia = Array.from(media.values()).length > 0;
-
-  if (!hasAnyMedia) {
-    addMediaItem(media, getBestPreviewImage(json.preview), 'photo');
-  }
-
-  const finalItems = Array.from(media.values());
-  const finalVideos = finalItems.filter((item) => item.type === 'video');
-
-  if (finalVideos.length > 0) {
-    return finalVideos;
-  }
-
-  return finalItems.filter((item) => item.type === 'photo');
-}
-
-function extractRedgifsUrlFromOembed(html: string | undefined): string | null {
-  if (!html) return null;
-
-  const match = decodeHtmlUrl(html).match(
-    /https?:\/\/(?:www\.)?redgifs\.com\/(?:ifr|watch)\/[a-z0-9_-]+/i,
-  );
-
-  return match?.[0] || null;
-}
-
-async function fetchPostJsonMedia(post: HTMLElement): Promise<RedditPostMedia | null> {
   const permalink = getPermalink(post);
-  const postId = getPostId(post);
-
-  if (!permalink || !postId) return null;
-
-  const jsonUrl = new URL(permalink, window.location.origin);
-
-  jsonUrl.pathname = jsonUrl.pathname.replace(/\/?$/, '.json');
-  jsonUrl.search = '';
+  if (!permalink) return null;
+  // Same origin as the page (old.reddit.com included), so cookies and CORS work.
+  const url = new URL(new URL(permalink).pathname, window.location.origin);
+  url.pathname = url.pathname.replace(/\/?$/, '.json');
+  url.searchParams.set('raw_json', '1');
 
   try {
-    const response = await fetch(jsonUrl.toString(), {
+    const response = await fetch(url.toString(), {
       credentials: 'include',
-      cache: 'no-store',
-      headers: {
-        Accept: 'application/json',
-      },
+      headers: { Accept: 'application/json' },
     });
-
-    if (!response.ok) return null;
-
-    const payload = (await response.json()) as unknown;
-
-    if (
-      payload &&
-      typeof payload === 'object' &&
-      !Array.isArray(payload) &&
-      ((payload as Record<string, unknown>).error ||
-        (payload as Record<string, unknown>).reason)
-    ) {
-      return null;
-    }
-
-    const listing = Array.isArray(payload)
-      ? (payload[0] as RedditListingResponse | undefined)
-      : (payload as RedditListingResponse | undefined);
-
-    const postJson = listing?.data?.children?.[0]?.data;
-
-    if (!postJson) return null;
-
-    const items = collectMediaFromPostJson(postJson);
-
-    if (items.length === 0) return null;
-
-    const videos = items.filter((item) => item.type === 'video');
-
-    return {
-      postId: postJson.id || postId,
-      author: postJson.author || getAuthor(post),
-      media: videos.length > 0 ? videos : items,
-    };
-  } catch {
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    const json = postFromPayload(await response.json());
+    const media = json ? postMediaFromJson(json, postId) : null;
+    debugLog('post json', postId, media);
+    return media;
+  } catch (error) {
+    debugLog('post json failed', postId, error);
+    jsonFailures.set(postId, Date.now());
     return null;
   }
 }
 
+async function waitForDom<T>(read: () => T | null, timeoutMs = DOM_WAIT_MS): Promise<T | null> {
+  const start = performance.now();
+  for (;;) {
+    const found = read();
+    if (found || performance.now() - start >= timeoutMs) return found;
+    await new Promise((resolve) => setTimeout(resolve, 150));
+  }
+}
 
-function collectRedgifsMedia(post: HTMLElement): RedditPostMedia | null {
-  const postId = getPostId(post);
+async function resolveUncached(post: HTMLElement, postId: string): Promise<RedditPostMedia | null> {
+  const fromJson = await fetchPostJson(post, postId);
+  if (fromJson) return fromJson;
 
+  // JSON unavailable (quarantined subreddit, rate limit, …): read the page.
+  const embeds = collectEmbedMedia(post);
+  if (embeds.length > 0) {
+    return { postId, author: getAuthor(post), ...getPostInfo(post), kind: 'post', media: embeds };
+  }
+  return waitForDom(() => collectPostMediaFromDom(post));
+}
+
+async function resolveTarget(element: HTMLElement, kind: TargetKind): Promise<RedditPostMedia | null> {
+  if (kind === 'comment') return waitForDom(() => collectCommentMedia(element), 1500);
+
+  const postId = getPostId(element);
   if (!postId) return null;
+  const cached = mediaCache.get(postId);
+  if (cached) return cached;
 
-  const media = new Map<string, RedditMediaItem>();
-
-  const iframes = post.querySelectorAll<HTMLIFrameElement>('iframe');
-
-  for (const iframe of Array.from(iframes)) {
-    const src = iframe.src || iframe.getAttribute('src') || '';
-    const url = normalizeRedgifsUrl(src);
-
-    if (url) {
-      media.set(url, {
-        url,
-        type: 'video',
-      });
-    }
+  let pending = inflight.get(postId);
+  if (!pending) {
+    pending = resolveUncached(element, postId).finally(() => inflight.delete(postId));
+    inflight.set(postId, pending);
   }
-
-  const links = post.querySelectorAll<HTMLAnchorElement>('a[href]');
-
-  for (const link of Array.from(links)) {
-    const url = normalizeRedgifsUrl(link.href);
-
-    if (url) {
-      media.set(url, {
-        url,
-        type: 'video',
-      });
-    }
-  }
-
-  const items = Array.from(media.values());
-
-  if (items.length === 0) return null;
-
-  return {
-    postId,
-    author: getAuthor(post),
-    media: items,
-  };
+  const media = await pending;
+  if (media) mediaCache.set(postId, media);
+  return media;
 }
 
-
-async function collectPostMedia(post: HTMLElement): Promise<RedditPostMedia | null> {
-  const jsonMedia = await fetchPostJsonMedia(post);
-
-  if (jsonMedia && jsonMedia.media.length > 0) {
-    const videos = jsonMedia.media.filter((item) => item.type === 'video');
-
-    if (videos.length > 0) {
-      return {
-        ...jsonMedia,
-        media: videos,
-      };
-    }
-
-    return jsonMedia;
-  }
-
-  const redgifsMedia = collectRedgifsMedia(post);
-
-  if (redgifsMedia && redgifsMedia.media.length > 0) {
-    return redgifsMedia;
-  }
-
-  const domMedia = collectPostMediaFromDom(post);
-
-  if (!domMedia || domMedia.media.length === 0) return domMedia;
-
-  const videos = domMedia.media.filter((item) => item.type === 'video');
-
-  if (videos.length > 0) {
-    return {
-      ...domMedia,
-      media: videos,
-    };
-  }
-
-  return domMedia;
+function historyKey(data: RedditPostMedia): string {
+  return data.kind === 'comment' ? `t1_${data.postId}` : data.postId;
 }
 
-function findActionBar(post: HTMLElement): HTMLElement | null {
-  const selectors = [
-    'shreddit-post-action-row',
-    '[slot="actionRow"]',
-    '[slot="action-row"]',
-    '[slot="footer"]',
-    '[data-testid="post-action-bar"]',
-    '[data-testid="post-footer"]',
-    '.flat-list.buttons',
-  ];
+// ---------------------------------------------------------------------------
+// Downloading
+// ---------------------------------------------------------------------------
 
-  for (const selector of selectors) {
-    const found = post.querySelector<HTMLElement>(selector);
+function withQuality(item: RedditMediaItem, settings: Settings): RedditMediaItem {
+  if (item.type !== 'photo' || settings.photoQuality !== 'original') return item;
+  return { ...item, url: originalImageUrl(item.url) };
+}
 
-    if (found) return found;
-  }
+function isRedditVideo(item: RedditMediaItem): boolean {
+  return item.type === 'video' && (!!item.dashUrl || !!item.audioUrls);
+}
 
-  const buttons = Array.from(post.querySelectorAll<HTMLElement>('button, a'));
+interface DownloadOutcome {
+  results: DownloadResult[];
+}
 
-  const actionButton = buttons.find((element) => {
-    const text = [
-      element.textContent,
-      element.getAttribute('aria-label'),
-      element.getAttribute('title'),
-    ]
-      .filter(Boolean)
-      .join(' ')
-      .toLowerCase();
-
-    return (
-      text.includes('comment') ||
-      text.includes('comments') ||
-      text.includes('coment') ||
-      text.includes('share') ||
-      text.includes('compartilhar') ||
-      text.includes('save') ||
-      text.includes('salvar') ||
-      text.includes('upvote') ||
-      text.includes('downvote')
-    );
+/** Downloads the picked items. Errors are reported unless `quiet`. */
+async function downloadPicks(
+  data: RedditPostMedia,
+  picks: Pick[],
+  onProgress?: (fraction: number) => void,
+  quiet = false,
+): Promise<DownloadOutcome> {
+  const settings = getSettings();
+  const total = data.media.length;
+  const subfolder = folderFor(data, settings.subfolder);
+  const saveAs = settings.saveAs;
+  const prepared = picks.map(({ item, index }) => {
+    const ready = withQuality(item, settings);
+    return { item: ready, filename: filenameFor(data, ready, index, total, settings.filenameTemplate) };
   });
 
-  if (!actionButton) return null;
+  const results: DownloadResult[] = [];
+  const zippable = prepared.every(({ item }) => !isRedditVideo(item) && !needsResolution(item.url));
 
-  const actionRow =
-    actionButton.closest<HTMLElement>('shreddit-post-action-row') ||
-    actionButton.closest<HTMLElement>('[slot="actionRow"]') ||
-    actionButton.closest<HTMLElement>('[slot="action-row"]') ||
-    actionButton.closest<HTMLElement>('[data-testid="post-action-bar"]') ||
-    actionButton.closest<HTMLElement>('[data-testid="post-footer"]');
+  if (settings.galleryAsZip && prepared.length > 1 && zippable) {
+    const filename = `${postBaseName(data, settings.filenameTemplate)}.zip`;
+    debugLog('zip', filename, prepared);
+    results.push(
+      await runJob(
+        { kind: 'zip', files: prepared.map(({ item, filename: name }) => ({ url: item.url, name })), filename, subfolder, saveAs },
+        onProgress,
+      ),
+    );
+  } else {
+    let done = 0;
+    for (const { item, filename } of prepared) {
+      const step = (fraction: number) => onProgress?.((done + fraction) / prepared.length);
+      debugLog('download', filename, item);
+      const result = isRedditVideo(item)
+        ? await runJob(
+            {
+              kind: 'video',
+              videoUrl: item.url,
+              audioUrls: item.audioUrls ?? [],
+              dashUrl: item.dashUrl,
+              hasAudio: item.hasAudio,
+              quality: settings.videoQuality,
+              filename,
+              subfolder,
+              saveAs,
+            },
+            step,
+          )
+        : await requestDownload({ url: item.url, filename, subfolder, saveAs });
+      results.push(result);
+      done += 1;
+      onProgress?.(done / prepared.length);
+    }
+  }
 
-  if (actionRow) return actionRow;
+  const saved = results.filter((result) => result.ok);
+  if (saved.length > 0 && settings.saveMetadata) {
+    const json = metadataFor(data, saved.map((result) => result.filename));
+    await requestDownload({
+      url: `data:application/json;charset=utf-8,${encodeURIComponent(json)}`,
+      filename: sanitizeFilename(`${postBaseName(data, settings.filenameTemplate)}.json`),
+      subfolder,
+      saveAs: false,
+    });
+  }
+  if (saved.length > 0 && settings.rememberDownloads) {
+    void markDownloaded([historyKey(data)]).catch((error) => debugLog('history not saved', error));
+  }
 
-  if (actionButton.parentElement) return actionButton.parentElement;
+  const failures = results.filter((result) => !result.ok);
+  if (failures.length > 0 && !quiet) {
+    const lines = failures.map((failure) => `• ${failure.filename}: ${failure.error ?? '?'}`);
+    notify(`${t('errorSomeFailed', [String(failures.length), String(results.length)])}\n${lines.join('\n')}`);
+  }
+  return { results };
+}
 
-  return null;
+function allPicks(data: RedditPostMedia): Pick[] {
+  return data.media.map((item, index) => ({ item, index }));
+}
+
+function menuEntries(data: RedditPostMedia, run: (picks: Pick[]) => void): MenuEntry[] {
+  const entries: MenuEntry[] = [];
+  if (data.media.length > 1) {
+    entries.push({ label: t('menuAll', String(data.media.length)), onSelect: () => run(allPicks(data)) });
+  }
+  data.media.forEach((item, index) => {
+    const label = t(item.type === 'video' ? 'menuVideo' : 'menuPhoto', String(index + 1));
+    entries.push({
+      label: item.caption ? `${label} – ${item.caption.slice(0, 40)}` : label,
+      thumbnailUrl: item.thumbnailUrl ?? (item.type === 'photo' ? item.url : undefined),
+      onSelect: () => run([{ item, index }]),
+    });
+  });
+  return entries;
+}
+
+function succeeded(outcome: DownloadOutcome): boolean {
+  return outcome.results.length > 0 && outcome.results.every((result) => result.ok);
+}
+
+// ---------------------------------------------------------------------------
+// Buttons
+// ---------------------------------------------------------------------------
+
+function buttonLabels() {
+  return {
+    idle: t('buttonText'),
+    loading: t('buttonLoading'),
+    ok: t('buttonDone'),
+    error: t('buttonError'),
+  };
+}
+
+function markButtonDownloaded(btn: HTMLButtonElement): void {
+  setButtonState(btn, 'ok');
+  btn.title = t('buttonAlreadyDownloaded');
+}
+
+function restoreIdleState(btn: HTMLButtonElement): void {
+  const key = btn.closest<HTMLElement>('.rdt-btn-wrap')?.dataset.rdtKey;
+  if (key && getSettings().rememberDownloads && isDownloaded(key)) markButtonDownloaded(btn);
+  else setButtonState(btn, 'idle');
+}
+
+function runWithButton(btn: HTMLButtonElement, task: () => Promise<boolean | 'idle'>): void {
+  setButtonState(btn, 'loading');
+  btn.disabled = true;
+  task()
+    .then((outcome) => {
+      btn.disabled = false;
+      if (outcome === 'idle') restoreIdleState(btn);
+      else setButtonState(btn, outcome ? 'ok' : 'error');
+      if (outcome === false) window.setTimeout(() => restoreIdleState(btn), 4000);
+    })
+    .catch((error: unknown) => {
+      console.error('[RDT] download failed', error);
+      btn.disabled = false;
+      setButtonState(btn, 'error');
+      notify(errorMessage(error));
+    });
+}
+
+/** Runs a download that has no button of its own (shortcut, context menu). */
+function runWithToast(task: () => Promise<boolean | 'idle'>): void {
+  const toast = showToast(t('toastStarted'), 'info', 0);
+  task()
+    .then((outcome) => {
+      if (outcome === true) toast.update(t('toastDone'), 'success');
+      else toast.dismiss();
+    })
+    .catch((error: unknown) => {
+      toast.dismiss();
+      console.error('[RDT] download failed', error);
+      notify(errorMessage(error));
+    });
+}
+
+/**
+ * Click downloads everything; Shift+click and right-click open a menu to
+ * choose single files of galleries.
+ */
+function bindButton(btn: HTMLButtonElement, element: HTMLElement, kind: TargetKind): void {
+  const progress = (fraction: number) => setButtonProgress(btn, fraction);
+  const resolve = async () => {
+    const data = await resolveTarget(element, kind);
+    if (!data) notify(t('errorNoMedia'));
+    return data;
+  };
+
+  const openMenu = () =>
+    runWithButton(btn, async () => {
+      const data = await resolve();
+      if (!data) return false;
+      showMenu(
+        btn,
+        menuEntries(data, (picks) => runWithButton(btn, async () => succeeded(await downloadPicks(data, picks, progress)))),
+      );
+      return 'idle';
+    });
+
+  btn.addEventListener('click', (event) => {
+    event.preventDefault();
+    event.stopPropagation();
+    if (btn.disabled) return;
+    if (event.shiftKey) {
+      openMenu();
+      return;
+    }
+    runWithButton(btn, async () => {
+      const data = await resolve();
+      if (!data) return false;
+      return succeeded(await downloadPicks(data, allPicks(data), progress));
+    });
+  });
+  btn.addEventListener('contextmenu', (event) => {
+    event.preventDefault();
+    event.stopPropagation();
+    if (!btn.disabled) openMenu();
+  });
 }
 
 function findMoreButton(actionBar: HTMLElement): HTMLElement | null {
-  const elements = Array.from(actionBar.querySelectorAll<HTMLElement>('button, a'));
-
   return (
-    elements.find((element) => {
-      const label = [
-        element.textContent,
-        element.getAttribute('aria-label'),
-        element.getAttribute('title'),
-      ]
+    Array.from(actionBar.querySelectorAll<HTMLElement>('button, a')).find((element) => {
+      const label = [element.getAttribute('aria-label'), element.getAttribute('title'), element.getAttribute('id')]
         .filter(Boolean)
         .join(' ')
         .toLowerCase();
-
-      return (
-        label.includes('more') ||
-        label.includes('mais') ||
-        label.includes('overflow') ||
-        label.includes('options') ||
-        label.includes('opções') ||
-        label.includes('opcoes')
-      );
-    }) || null
+      return /overflow|more|mais|options|opções|opcoes/.test(label);
+    }) ?? null
   );
 }
 
-function getDirectActionChild(actionBar: HTMLElement, element: HTMLElement): HTMLElement {
-  let current: HTMLElement = element;
-
-  while (current.parentElement && current.parentElement !== actionBar) {
-    current = current.parentElement;
-  }
-
-  return current;
-}
-
-function setState(btn: HTMLButtonElement, state: 'idle' | 'loading' | 'ok' | 'error') {
-  btn.classList.remove('rdt-btn--loading', 'rdt-btn--ok', 'rdt-btn--error');
-  btn.disabled = state === 'loading';
-
-  if (state === 'loading') {
-    btn.classList.add('rdt-btn--loading');
-    btn.textContent = TEXT_LOADING;
+function insertIntoBar(actionBar: HTMLElement, wrap: HTMLElement, besideSlot = false): void {
+  // shreddit-comment renders only slotted children: join the action row's slot.
+  const slot = actionBar.getAttribute('slot');
+  if (besideSlot && slot && actionBar.parentElement) {
+    wrap.slot = slot;
+    actionBar.after(wrap);
     return;
   }
-
-  if (state === 'ok') {
-    btn.classList.add('rdt-btn--ok');
-    btn.textContent = TEXT_DOWNLOADED;
+  const more = findMoreButton(actionBar);
+  if (more) {
+    let child: HTMLElement = more;
+    while (child.parentElement && child.parentElement !== actionBar) child = child.parentElement;
+    actionBar.insertBefore(wrap, child);
     return;
   }
-
-  if (state === 'error') {
-    btn.classList.add('rdt-btn--error');
-    btn.textContent = TEXT_DOWNLOAD;
-    return;
-  }
-
-  btn.textContent = TEXT_DOWNLOAD;
-}
-
-async function waitForMedia(post: HTMLElement, timeoutMs = 3500): Promise<RedditPostMedia | null> {
-  const start = performance.now();
-
-  while (performance.now() - start < timeoutMs) {
-    const found = await collectPostMedia(post);
-
-    if (found && found.media.length > 0) return found;
-
-    await new Promise((resolve) => setTimeout(resolve, 120));
-  }
-
-  return collectPostMedia(post);
-}
-
-function getExtensionFromUrl(item: RedditMediaItem): string {
-  try {
-    const url = new URL(item.url);
-    const path = url.pathname.toLowerCase();
-    const pathMatch = path.match(/\.([a-z0-9]+)$/i);
-
-    if (pathMatch?.[1]) {
-      const ext = pathMatch[1].toLowerCase();
-
-      if (ext === 'jpg' || ext === 'jpeg' || ext === 'png' || ext === 'webp' || ext === 'gif') {
-        return ext;
-      }
-
-      if (ext === 'mp4' || ext === 'webm') {
-        return ext;
-      }
-    }
-  } catch {
-    return item.type === 'video' ? 'mp4' : 'jpg';
-  }
-
-  return item.type === 'video' ? 'mp4' : 'jpg';
-}
-
-function filenameFor(
-  author: string,
-  postId: string,
-  item: RedditMediaItem,
-  index: number,
-  total: number,
-): string {
-  const safeAuthor = author.replace(/[^a-z0-9_-]/gi, '_');
-  const safePostId = postId.replace(/[^a-z0-9_-]/gi, '_');
-  const base = `${safeAuthor || 'reddit'}-${safePostId}`;
-  const suffix = total > 1 ? `-${index + 1}` : '';
-  const ext = getExtensionFromUrl(item);
-
-  return `${base}${suffix}.${ext}`;
-}
-
-function createButton(post: HTMLElement): HTMLButtonElement {
-  const btn = document.createElement('button');
-
-  btn.type = 'button';
-  btn.className = 'rdt-btn';
-  btn.setAttribute('aria-label', 'Download media');
-  btn.title = 'Download media';
-
-  setState(btn, 'idle');
-
-  btn.addEventListener('click', async (event) => {
-    event.preventDefault();
-    event.stopPropagation();
-
-    if (btn.disabled) return;
-
-    setState(btn, 'loading');
-
-    const media = await waitForMedia(post);
-
-    if (!media || media.media.length === 0) {
-      setState(btn, 'error');
-      alert('Reddit Downloader\n\nNo downloadable media found for this post.');
-      window.setTimeout(() => {
-        setState(btn, 'idle');
-      }, 1800);
-      return;
-    }
-
-    const videoItems = media.media.filter((item) => item.type === 'video');
-    const redgifsVideo = videoItems.find((item) => isRedgifsUrl(item.url));
-
-    // A Reddit video post represents one clip, but the page can expose several
-    // URLs for it (original, preview, iframe and redirect). Sending all of them
-    // creates duplicate downloads and can save a redirect page as .htm.
-    const downloadableMedia = videoItems.length > 0
-      ? [redgifsVideo || videoItems[0]]
-      : media.media;
-
-    const total = downloadableMedia.length;
-
-    const results = await Promise.all(
-      downloadableMedia.map((item, idx) =>
-        requestDownload({
-          source: 'reddit',
-          url: item.url,
-          filename: filenameFor(media.author, media.postId, item, idx, total),
-        }),
-      ),
-    );
-
-    const failures = results.filter((result: { ok: any; }) => !result.ok);
-
-    if (failures.length === 0) {
-      setState(btn, 'ok');
-
-      window.setTimeout(() => {
-        setState(btn, 'idle');
-      }, 1600);
-
-      return;
-    }
-
-    setState(btn, 'error');
-
-    alert(
-      `Reddit Downloader\n\n${failures.length} of ${total} download(s) failed.\n` +
-        'Try opening the post page and trying again.',
-    );
-
-    window.setTimeout(() => {
-      setState(btn, 'idle');
-    }, 1800);
-  });
-
-  return btn;
-}
-
-function getOrCreateBottomBar(post: HTMLElement): HTMLElement {
-  const existing = post.querySelector<HTMLElement>(':scope > .rdt-bottom-bar');
-
-  if (existing) return existing;
-
-  const bottomBar = document.createElement('div');
-
-  bottomBar.className = 'rdt-bottom-bar';
-  post.appendChild(bottomBar);
-
-  return bottomBar;
-}
-
-function insertIntoActionBar(actionBar: HTMLElement, wrap: HTMLElement): boolean {
-  const moreButton = findMoreButton(actionBar);
-
-  if (moreButton) {
-    const directChild = getDirectActionChild(actionBar, moreButton);
-
-    actionBar.insertBefore(wrap, directChild);
-    return true;
-  }
-
   actionBar.appendChild(wrap);
-  return true;
 }
 
-function injectButton(post: HTMLElement) {
-  const ancestorPost = post.parentElement?.closest<HTMLElement>(POST_SELECTOR);
+function createWrap(element: HTMLElement, kind: TargetKind, key: string): HTMLElement {
+  const wrap = document.createElement('div');
+  wrap.className = `rdt-btn-wrap rdt-btn-wrap--${kind}`;
+  wrap.dataset.rdtKey = key;
+  wrap.dataset.rdtKind = kind;
+  const btn = createDownloadButton(t(kind === 'post' ? 'buttonLabel' : 'commentButtonLabel'), buttonLabels(), kind === 'comment');
+  if (getSettings().rememberDownloads && isDownloaded(key)) markButtonDownloaded(btn);
+  bindButton(btn, element, kind);
+  wrap.appendChild(btn);
+  return wrap;
+}
 
-  if (ancestorPost && injectedPosts.has(ancestorPost)) return;
-  if (injectedPosts.has(post)) return;
+function hasOwnButton(element: HTMLElement, kind: TargetKind): boolean {
+  const selector = `.rdt-btn-wrap[data-rdt-kind="${kind}"]`;
+  const wraps = Array.from(element.querySelectorAll<HTMLElement>(selector));
+  if (kind === 'post') return wraps.length > 0;
+  // Comments contain their replies: only a button outside them counts.
+  return wraps.some((wrap) => wrap.closest(COMMENT_SELECTOR) === element);
+}
 
-  const alreadyInjected = post.querySelector('[data-rdt-injected="1"]');
+function injectPostButton(post: HTMLElement): void {
+  // Crossposts render a post inside another: the outer one gets the button.
+  if (post.parentElement?.closest(POST_SELECTOR)) return;
+  if (hasOwnButton(post, 'post')) return;
+  const postId = getPostId(post);
+  if (!postId) return;
+  if (getSettings().buttonMode === 'media' && !postLooksLikeMedia(post)) return;
 
-  if (alreadyInjected) {
-    injectedPosts.add(post);
+  const wrap = createWrap(post, 'post', postId);
+  const actionBar = findActionBar(post);
+  if (actionBar) {
+    insertIntoBar(actionBar, wrap);
     return;
   }
-
-  injectedPosts.add(post);
-
-  const wrap = document.createElement('div');
-
-  wrap.className = 'rdt-btn-wrap';
-  wrap.dataset.rdtInjected = '1';
-
-  const btn = createButton(post);
-
-  wrap.appendChild(btn);
-
-  const actionBar = findActionBar(post);
-
-  if (actionBar) {
-    const inserted = insertIntoActionBar(actionBar, wrap);
-
-    if (inserted) return;
+  let bottom = post.querySelector<HTMLElement>(':scope > .rdt-bottom-bar');
+  if (!bottom) {
+    bottom = document.createElement('div');
+    bottom.className = 'rdt-bottom-bar';
+    post.appendChild(bottom);
   }
-
-  const bottomBar = getOrCreateBottomBar(post);
-
-  bottomBar.appendChild(wrap);
+  bottom.appendChild(wrap);
 }
 
-function normalizePost(candidate: HTMLElement): HTMLElement | null {
-  if (candidate.matches('shreddit-post')) return candidate;
-
-  const post = candidate.closest<HTMLElement>(POST_SELECTOR);
-
-  return post;
+function injectCommentButton(comment: HTMLElement): void {
+  if (hasOwnButton(comment, 'comment') || !commentHasMedia(comment)) return;
+  const commentId = getCommentId(comment);
+  if (!commentId) return;
+  const actionBar = findCommentActionBar(comment);
+  if (!actionBar) return;
+  insertIntoBar(actionBar, createWrap(comment, 'comment', `t1_${commentId}`), true);
 }
 
-function getDepth(element: HTMLElement): number {
-  let depth = 0;
-  let current: HTMLElement | null = element;
+// ---------------------------------------------------------------------------
+// Context menu, keyboard shortcut and bulk download
+// ---------------------------------------------------------------------------
 
-  while (current) {
-    depth += 1;
-    current = current.parentElement;
+function sameFile(a: string, b: string): boolean {
+  try {
+    const name = (url: string) => new URL(url).pathname.split('/').pop()?.replace(/\.[a-z0-9]+$/i, '') ?? url;
+    return name(a) === name(b);
+  } catch {
+    return a === b;
   }
-
-  return depth;
 }
 
-function scan() {
-  const candidates = document.querySelectorAll<HTMLElement>(POST_SELECTOR);
+function downloadTarget(target: { element: HTMLElement; kind: TargetKind } | null, srcUrl?: string): void {
+  if (!target) {
+    notify(t('errorNoTarget'));
+    return;
+  }
+  const btn = target.element.querySelector<HTMLButtonElement>(`.rdt-btn-wrap[data-rdt-kind="${target.kind}"] .rdt-btn`);
+  const task = async () => {
+    const data = await resolveTarget(target.element, target.kind);
+    if (!data) {
+      notify(t('errorNoMedia'));
+      return false;
+    }
+    const match = srcUrl ? data.media.findIndex((item) => sameFile(item.url, srcUrl) || (item.thumbnailUrl && sameFile(item.thumbnailUrl, srcUrl))) : -1;
+    const picks = match >= 0 ? [{ item: data.media[match], index: match }] : allPicks(data);
+    return succeeded(await downloadPicks(data, picks, btn ? (fraction) => setButtonProgress(btn, fraction) : undefined));
+  };
+  if (btn && !btn.disabled) runWithButton(btn, task);
+  else runWithToast(task);
+}
 
-  const posts = new Set<HTMLElement>();
+/** The post under the pointer, or the one taking most of the viewport. */
+function shortcutTarget(): { element: HTMLElement; kind: TargetKind } | null {
+  const hovered = closestTarget(lastHovered);
+  if (hovered) return hovered;
+  let best: HTMLElement | null = null;
+  let bestArea = 0;
+  for (const post of Array.from(document.querySelectorAll<HTMLElement>(POST_SELECTOR))) {
+    const rect = post.getBoundingClientRect();
+    const visible = Math.max(0, Math.min(rect.bottom, window.innerHeight) - Math.max(rect.top, 0));
+    const area = visible * Math.max(0, rect.width);
+    if (area > bestArea) {
+      bestArea = area;
+      best = post;
+    }
+  }
+  return best ? { element: best, kind: 'post' } : null;
+}
 
-  candidates.forEach((candidate) => {
-    const post = normalizePost(candidate);
+function topLevelPosts(): HTMLElement[] {
+  const seen = new Set<string>();
+  return Array.from(document.querySelectorAll<HTMLElement>(POST_SELECTOR))
+    .filter((post) => !post.parentElement?.closest(POST_SELECTOR))
+    .filter((post) => {
+      const id = getPostId(post);
+      if (!id || seen.has(id)) return false;
+      seen.add(id);
+      return true;
+    });
+}
 
-    if (post) posts.add(post);
+async function bulkDownload(): Promise<void> {
+  const settings = getSettings();
+  const posts = topLevelPosts().filter((post) => !(settings.bulkSkipDownloaded && isDownloaded(getPostId(post)!)));
+  if (posts.length === 0) {
+    notify(t('bulkNothing'), 'info');
+    return;
+  }
+  bulkRunning = true;
+  const toast = showToast(t('bulkProgress', ['0', String(posts.length)]), 'info', 0);
+  let done = 0;
+  let files = 0;
+  let failed = 0;
+  let empty = 0;
+  const queue = posts.slice();
+
+  const worker = async () => {
+    for (let post = queue.shift(); post; post = queue.shift()) {
+      const btn = post.querySelector<HTMLButtonElement>('.rdt-btn-wrap[data-rdt-kind="post"] .rdt-btn');
+      if (btn) setButtonState(btn, 'loading');
+      try {
+        const data = await resolveTarget(post, 'post');
+        if (!data) {
+          empty += 1;
+          if (btn) restoreIdleState(btn);
+        } else {
+          const outcome = await downloadPicks(data, allPicks(data), undefined, true);
+          files += outcome.results.filter((result) => result.ok).length;
+          failed += outcome.results.filter((result) => !result.ok).length;
+          if (btn) setButtonState(btn, succeeded(outcome) ? 'ok' : 'error');
+        }
+      } catch (error) {
+        failed += 1;
+        debugLog('bulk item failed', error);
+        if (btn) setButtonState(btn, 'error');
+      }
+      done += 1;
+      toast.update(t('bulkProgress', [String(done), String(posts.length)]));
+    }
+  };
+
+  try {
+    await Promise.all(Array.from({ length: Math.min(BULK_CONCURRENCY, posts.length) }, worker));
+  } finally {
+    bulkRunning = false;
+  }
+  toast.update(
+    t('bulkDone', [String(files), String(posts.length - empty), String(failed)]),
+    failed > 0 ? 'error' : 'success',
+  );
+}
+
+function bindExtensionMessages(): void {
+  document.addEventListener('contextmenu', (event) => (lastContextTarget = event.target as Element), true);
+  document.addEventListener('mouseover', (event) => (lastHovered = event.target as Element), { passive: true, capture: true });
+  try {
+    chrome.runtime.onMessage.addListener(
+      (message: { type?: string; srcUrl?: string }, _sender, sendResponse: (response: unknown) => void) => {
+        if (message?.type === MSG_CONTEXT_DOWNLOAD) downloadTarget(closestTarget(lastContextTarget), message.srcUrl);
+        else if (message?.type === MSG_COMMAND_DOWNLOAD) downloadTarget(shortcutTarget());
+        else if (message?.type === MSG_BULK_COUNT) {
+          const posts = topLevelPosts();
+          sendResponse({
+            count: posts.length,
+            pending: posts.filter((post) => !isDownloaded(getPostId(post)!)).length,
+            running: bulkRunning,
+          });
+        } else if (message?.type === MSG_BULK_DOWNLOAD) {
+          if (bulkRunning) {
+            sendResponse({ ok: false, running: true });
+            return;
+          }
+          void bulkDownload().catch((error) => notify(errorMessage(error)));
+          sendResponse({ ok: true });
+        }
+      },
+    );
+  } catch {
+    // Extension context invalidated.
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Scanning
+// ---------------------------------------------------------------------------
+
+function scan(): void {
+  const posts = Array.from(document.querySelectorAll<HTMLElement>(POST_SELECTOR));
+  posts.sort((a, b) => getDepth(a) - getDepth(b)).forEach(injectPostButton);
+  if (getSettings().commentButtons) {
+    document.querySelectorAll<HTMLElement>(COMMENT_SELECTOR).forEach(injectCommentButton);
+  }
+}
+
+let scanTimer: number | undefined;
+function scheduleScan(delayMs = 300): void {
+  if (scanTimer !== undefined) return;
+  scanTimer = window.setTimeout(() => {
+    scanTimer = undefined;
+    scan();
+  }, delayMs);
+}
+
+function startObserver(): void {
+  const observer = new MutationObserver((mutations) => {
+    for (const mutation of mutations) {
+      for (const node of Array.from(mutation.addedNodes)) {
+        if (node.nodeType !== Node.ELEMENT_NODE) continue;
+        // Our own buttons, toasts and menus must not trigger scans of their own.
+        if ((node as Element).matches('.rdt-btn-wrap, .rdt-toasts, .rdt-toast, .rdt-menu, .rdt-bottom-bar')) continue;
+        scheduleScan();
+        return;
+      }
+    }
   });
-
-  Array.from(posts)
-    .sort((a, b) => getDepth(a) - getDepth(b))
-    .forEach(injectButton);
+  observer.observe(document.body, { childList: true, subtree: true });
+  scan();
 }
 
-export function initRedditModule() {
-  if (redditModuleStarted) return;
-  redditModuleStarted = true;
+function onSettingsChanged(settings: Settings, previous: Settings): void {
+  if (
+    settings.buttonMode === previous.buttonMode &&
+    settings.commentButtons === previous.commentButtons &&
+    settings.rememberDownloads === previous.rememberDownloads
+  ) {
+    return;
+  }
+  document.querySelectorAll('.rdt-btn-wrap, .rdt-bottom-bar').forEach((element) => element.remove());
+  scheduleScan(0);
+}
 
+// History changes in another tab (or "clear history" in the popup) update
+// the buttons that are idle or marked here.
+function onHistoryChanged(): void {
+  const remember = getSettings().rememberDownloads;
+  document.querySelectorAll<HTMLElement>('.rdt-btn-wrap[data-rdt-key]').forEach((wrap) => {
+    const btn = wrap.querySelector<HTMLButtonElement>('.rdt-btn');
+    if (!btn || btn.disabled || btn.classList.contains('rdt-btn--loading') || btn.classList.contains('rdt-btn--error')) return;
+    if (remember && isDownloaded(wrap.dataset.rdtKey!)) markButtonDownloaded(btn);
+    else setButtonState(btn, 'idle');
+  });
+}
+
+export function initRedditModule(): void {
+  if (started) return;
   if (!document.body) {
     window.setTimeout(initRedditModule, 100);
     return;
   }
-
-  let scanTimer: ReturnType<typeof setTimeout> | null = null;
-
-  const observer = new MutationObserver(() => {
-    if (scanTimer) clearTimeout(scanTimer);
-    scanTimer = setTimeout(scan, 300);
-  });
-
-  observer.observe(document.body, {
-    childList: true,
-    subtree: true,
-  });
-
-  scan();
+  started = true;
+  bindExtensionMessages();
+  void Promise.all([watchSettings(onSettingsChanged), watchHistory(onHistoryChanged)]).finally(startObserver);
 }

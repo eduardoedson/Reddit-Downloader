@@ -1,68 +1,65 @@
-
 .rdt-bottom-bar {
   display: flex;
   align-items: center;
-  justify-content: flex-start;
   gap: 8px;
   width: 100%;
   box-sizing: border-box;
-  padding: 8px 12px 10px 12px;
+  padding: 8px 12px 10px;
   margin-top: 4px;
-  position: static;
-  pointer-events: auto;
 }
 
 .rdt-btn-wrap {
   display: inline-flex;
   align-items: center;
-  justify-content: center;
   margin-left: 8px;
   flex: 0 0 auto;
-  position: static;
-  pointer-events: auto;
 }
 
 .rdt-bottom-bar .rdt-btn-wrap {
   margin-left: 0;
 }
 
-.rdt-overlay-target {
-  display: none;
+/* old.reddit.com: the action row is a list of small links. */
+.flat-list.buttons > .rdt-btn-wrap {
+  margin-left: 4px;
+  vertical-align: middle;
 }
 
-.rdt-btn-wrap--overlay {
-  display: inline-flex;
-  margin-left: 0;
-  position: static;
-  pointer-events: auto;
+.flat-list.buttons .rdt-btn {
+  height: 20px;
+  padding: 0 8px;
+  font-size: 11px;
 }
 
 .rdt-btn {
-  min-width: 92px;
-  height: 36px;
+  height: 32px;
   border: 0;
   cursor: pointer;
-  padding: 0 14px;
+  padding: 0 12px;
+  gap: 6px;
   border-radius: 9999px;
-  color: rgb(0, 186, 124);
-  background-color: rgba(255, 255, 255, 0.08);
+  color: rgb(0, 168, 112);
+  background-color: rgba(128, 128, 128, 0.12);
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  font-size: 13px;
-  font-weight: 700;
-  line-height: 1;
+  font: 600 12px/1 system-ui, -apple-system, 'Segoe UI', sans-serif;
   white-space: nowrap;
   transition:
-	background-color 0.15s ease,
-	color 0.15s ease,
-	opacity 0.15s ease;
+    background-color 0.15s ease,
+    color 0.15s ease,
+    opacity 0.15s ease;
   -webkit-tap-highlight-color: transparent;
 }
 
+.rdt-btn--compact {
+  height: 28px;
+  width: 28px;
+  padding: 0;
+}
+
 .rdt-btn:hover {
-  background-color: rgba(0, 186, 124, 0.14);
-  color: rgb(0, 186, 124);
+  background-color: rgba(0, 186, 124, 0.16);
 }
 
 .rdt-btn:focus-visible {
@@ -71,13 +68,16 @@
 }
 
 .rdt-btn:disabled {
+  cursor: wait;
+}
+
+.rdt-btn svg {
   pointer-events: none;
+  flex: none;
 }
 
 .rdt-btn--loading {
-  color: rgb(0, 186, 124);
-  opacity: 0.75;
-  cursor: wait;
+  opacity: 0.8;
 }
 
 .rdt-btn--ok {
@@ -85,17 +85,149 @@
 }
 
 .rdt-btn--ok:hover {
-  background-color: rgba(140, 86, 217, 0.14);
-  color: rgb(140, 86, 217);
+  background-color: rgba(140, 86, 217, 0.16);
 }
 
 .rdt-btn--error {
-  color: rgb(244, 33, 46);
+  color: rgb(230, 40, 50);
 }
 
 .rdt-btn--error:hover {
-  background-color: rgba(244, 33, 46, 0.14);
-  color: rgb(244, 33, 46);
+  background-color: rgba(230, 40, 50, 0.16);
 }
 
+.rdt-btn-progress {
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
 
+.rdt-toasts {
+  position: fixed;
+  top: 16px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 2147483647;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: min(420px, calc(100vw - 32px));
+  pointer-events: none;
+}
+
+.rdt-toast {
+  pointer-events: auto;
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  font: 14px/1.4 system-ui, -apple-system, 'Segoe UI', sans-serif;
+  color: #fff;
+  background: rgb(0, 121, 211);
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.3);
+  animation: rdt-toast-in 0.18s ease-out;
+  transition:
+    opacity 0.2s ease,
+    transform 0.2s ease;
+}
+
+.rdt-toast--success {
+  background: rgb(0, 140, 90);
+}
+
+.rdt-toast--error {
+  background: rgb(210, 30, 45);
+}
+
+.rdt-toast--leaving {
+  opacity: 0;
+  transform: translateY(-6px);
+}
+
+.rdt-toast-text {
+  flex: 1;
+  white-space: pre-line;
+  word-break: break-word;
+  max-height: 40vh;
+  overflow: auto;
+}
+
+.rdt-toast-close {
+  background: transparent;
+  border: 0;
+  color: inherit;
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+  opacity: 0.8;
+  padding: 0 2px;
+}
+
+.rdt-toast-close:hover {
+  opacity: 1;
+}
+
+@keyframes rdt-toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+}
+
+.rdt-menu {
+  position: fixed;
+  z-index: 2147483646;
+  min-width: 200px;
+  max-width: 320px;
+  max-height: 60vh;
+  overflow: auto;
+  padding: 4px;
+  border-radius: 12px;
+  background: #fff;
+  color: #1a1a1b;
+  border: 1px solid rgba(0, 0, 0, 0.12);
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.25);
+  font: 14px/1.3 system-ui, -apple-system, 'Segoe UI', sans-serif;
+}
+
+.rdt-menu-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  font: inherit;
+  cursor: pointer;
+}
+
+.rdt-menu-item:hover,
+.rdt-menu-item:focus-visible {
+  background: rgba(0, 0, 0, 0.06);
+  outline: none;
+}
+
+.rdt-menu-thumb {
+  width: 36px;
+  height: 36px;
+  object-fit: cover;
+  border-radius: 4px;
+  flex: none;
+}
+
+@media (prefers-color-scheme: dark) {
+  .rdt-menu {
+    background: #1a1a1b;
+    color: #d7dadc;
+    border-color: rgba(255, 255, 255, 0.15);
+  }
+
+  .rdt-menu-item:hover,
+  .rdt-menu-item:focus-visible {
+    background: rgba(255, 255, 255, 0.08);
+  }
+}

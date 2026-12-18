@@ -1,0 +1,248 @@
+{
+  "extName": {
+    "message": "Reddit Downloader"
+  },
+  "extDescription": {
+    "message": "Download images, galleries, GIFs and videos (with sound) from Reddit with one click."
+  },
+  "commandDescription": {
+    "message": "Download the media of the post under the pointer"
+  },
+  "contextMenuTitle": {
+    "message": "Download media from this post"
+  },
+  "buttonLabel": {
+    "message": "Download media (Shift+click or right-click to choose)"
+  },
+  "commentButtonLabel": {
+    "message": "Download the media in this comment"
+  },
+  "buttonText": {
+    "message": "Download"
+  },
+  "buttonLoading": {
+    "message": "Downloading"
+  },
+  "buttonDone": {
+    "message": "Downloaded"
+  },
+  "buttonError": {
+    "message": "Failed"
+  },
+  "buttonAlreadyDownloaded": {
+    "message": "Already downloaded – click to download again"
+  },
+  "menuAll": {
+    "message": "Download all ($P1$)",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "menuPhoto": {
+    "message": "Image $P1$",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "menuVideo": {
+    "message": "Video $P1$",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "toastStarted": {
+    "message": "Downloading…"
+  },
+  "toastDone": {
+    "message": "Download finished."
+  },
+  "errorReload": {
+    "message": "The extension was updated. Reload the page and try again."
+  },
+  "errorFailed": {
+    "message": "Download failed: $P1$",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "errorNoMedia": {
+    "message": "No downloadable media found in this post."
+  },
+  "errorNoTarget": {
+    "message": "Point at a post (or right-click it) to download its media."
+  },
+  "errorSomeFailed": {
+    "message": "$P1$ of $P2$ download(s) failed:",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      },
+      "p2": {
+        "content": "$2"
+      }
+    }
+  },
+  "bulkNothing": {
+    "message": "There are no new posts to download on this page."
+  },
+  "bulkProgress": {
+    "message": "Downloading posts: $P1$ of $P2$…",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      },
+      "p2": {
+        "content": "$2"
+      }
+    }
+  },
+  "bulkDone": {
+    "message": "Done: $P1$ file(s) from $P2$ post(s). Failures: $P3$.",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      },
+      "p2": {
+        "content": "$2"
+      },
+      "p3": {
+        "content": "$3"
+      }
+    }
+  },
+  "popupHint": {
+    "message": "Click the download button on a post. Shift+click or right-click it to choose single images from galleries."
+  },
+  "bulkStart": {
+    "message": "Download all"
+  },
+  "bulkSkipLabel": {
+    "message": "Skip posts already downloaded"
+  },
+  "bulkCount": {
+    "message": "$P1$ post(s) loaded on this page, $P2$ not downloaded yet.",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      },
+      "p2": {
+        "content": "$2"
+      }
+    }
+  },
+  "bulkRunning": {
+    "message": "Downloading…"
+  },
+  "sectionButton": {
+    "message": "Button"
+  },
+  "buttonModeLabel": {
+    "message": "Show the button on"
+  },
+  "buttonModeAll": {
+    "message": "All posts"
+  },
+  "buttonModeMedia": {
+    "message": "Only posts with media"
+  },
+  "commentButtonsLabel": {
+    "message": "Also on comments with images or GIFs"
+  },
+  "sectionFiles": {
+    "message": "Files"
+  },
+  "photoQualityLabel": {
+    "message": "Images"
+  },
+  "photoOriginal": {
+    "message": "Original"
+  },
+  "photoPreview": {
+    "message": "Reddit preview"
+  },
+  "videoQualityLabel": {
+    "message": "Videos"
+  },
+  "videoBest": {
+    "message": "Best"
+  },
+  "videoMedium": {
+    "message": "Medium"
+  },
+  "videoSmallest": {
+    "message": "Smallest"
+  },
+  "filenameLabel": {
+    "message": "File name"
+  },
+  "filenameHelp": {
+    "message": "Tokens: {author} {postId} {subreddit} {title} {n} {type} {date} {postDate}"
+  },
+  "subfolderLabel": {
+    "message": "Subfolder in Downloads"
+  },
+  "subfolderPlaceholder": {
+    "message": "e.g. Reddit/{subreddit}"
+  },
+  "zipLabel": {
+    "message": "Save galleries as a .zip file"
+  },
+  "metadataLabel": {
+    "message": "Save a .json file with title, author and link"
+  },
+  "saveAsLabel": {
+    "message": "Ask where to save each file"
+  },
+  "sectionHistory": {
+    "message": "History"
+  },
+  "rememberLabel": {
+    "message": "Mark posts already downloaded"
+  },
+  "clearHistory": {
+    "message": "Clear"
+  },
+  "historyCount": {
+    "message": "$P1$ post(s) in the history",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "sectionShortcut": {
+    "message": "Keyboard shortcut"
+  },
+  "shortcutChange": {
+    "message": "Change"
+  },
+  "shortcutHelp": {
+    "message": "Downloads the post under the pointer, or the one in the middle of the screen."
+  },
+  "shortcutNone": {
+    "message": "Not set"
+  },
+  "sectionOther": {
+    "message": "Other"
+  },
+  "alertsLabel": {
+    "message": "Show a message when a download fails"
+  },
+  "debugLabel": {
+    "message": "Debug log in the page console"
+  },
+  "resetDefaults": {
+    "message": "Restore defaults"
+  },
+  "saved": {
+    "message": "Saved"
+  }
+}

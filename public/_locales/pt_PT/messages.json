@@ -1,0 +1,248 @@
+{
+  "extName": {
+    "message": "Reddit Downloader"
+  },
+  "extDescription": {
+    "message": "Transfira imagens, galerias, GIFs e vídeos (com som) do Reddit com um clique."
+  },
+  "commandDescription": {
+    "message": "Transferir o conteúdo multimédia da publicação sob o cursor"
+  },
+  "contextMenuTitle": {
+    "message": "Transferir multimédia desta publicação"
+  },
+  "buttonLabel": {
+    "message": "Transferir multimédia (Shift+clique ou botão direito para escolher)"
+  },
+  "commentButtonLabel": {
+    "message": "Transferir a multimédia deste comentário"
+  },
+  "buttonText": {
+    "message": "Transferir"
+  },
+  "buttonLoading": {
+    "message": "A transferir"
+  },
+  "buttonDone": {
+    "message": "Transferido"
+  },
+  "buttonError": {
+    "message": "Falhou"
+  },
+  "buttonAlreadyDownloaded": {
+    "message": "Já transferido – clique para transferir de novo"
+  },
+  "menuAll": {
+    "message": "Transferir tudo ($P1$)",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "menuPhoto": {
+    "message": "Imagem $P1$",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "menuVideo": {
+    "message": "Vídeo $P1$",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "toastStarted": {
+    "message": "A transferir…"
+  },
+  "toastDone": {
+    "message": "Transferência concluída."
+  },
+  "errorReload": {
+    "message": "A extensão foi atualizada. Recarregue a página e tente de novo."
+  },
+  "errorFailed": {
+    "message": "Falha na transferência: $P1$",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "errorNoMedia": {
+    "message": "Nenhum conteúdo multimédia encontrado nesta publicação."
+  },
+  "errorNoTarget": {
+    "message": "Aponte para uma publicação (ou clique com o botão direito) para transferir a multimédia."
+  },
+  "errorSomeFailed": {
+    "message": "$P1$ de $P2$ transferência(s) falharam:",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      },
+      "p2": {
+        "content": "$2"
+      }
+    }
+  },
+  "bulkNothing": {
+    "message": "Não há publicações novas para transferir nesta página."
+  },
+  "bulkProgress": {
+    "message": "A transferir publicações: $P1$ de $P2$…",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      },
+      "p2": {
+        "content": "$2"
+      }
+    }
+  },
+  "bulkDone": {
+    "message": "Concluído: $P1$ ficheiro(s) de $P2$ publicação(ões). Falhas: $P3$.",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      },
+      "p2": {
+        "content": "$2"
+      },
+      "p3": {
+        "content": "$3"
+      }
+    }
+  },
+  "popupHint": {
+    "message": "Clique no botão de transferência de uma publicação. Shift+clique ou botão direito para escolher imagens de uma galeria."
+  },
+  "bulkStart": {
+    "message": "Transferir todas"
+  },
+  "bulkSkipLabel": {
+    "message": "Ignorar publicações já transferidas"
+  },
+  "bulkCount": {
+    "message": "$P1$ publicação(ões) carregadas nesta página, $P2$ ainda não transferidas.",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      },
+      "p2": {
+        "content": "$2"
+      }
+    }
+  },
+  "bulkRunning": {
+    "message": "A transferir…"
+  },
+  "sectionButton": {
+    "message": "Botão"
+  },
+  "buttonModeLabel": {
+    "message": "Mostrar o botão em"
+  },
+  "buttonModeAll": {
+    "message": "Todas as publicações"
+  },
+  "buttonModeMedia": {
+    "message": "Só publicações com multimédia"
+  },
+  "commentButtonsLabel": {
+    "message": "Também em comentários com imagens ou GIFs"
+  },
+  "sectionFiles": {
+    "message": "Ficheiros"
+  },
+  "photoQualityLabel": {
+    "message": "Imagens"
+  },
+  "photoOriginal": {
+    "message": "Original"
+  },
+  "photoPreview": {
+    "message": "Pré-visualização do Reddit"
+  },
+  "videoQualityLabel": {
+    "message": "Vídeos"
+  },
+  "videoBest": {
+    "message": "Melhor"
+  },
+  "videoMedium": {
+    "message": "Média"
+  },
+  "videoSmallest": {
+    "message": "Menor"
+  },
+  "filenameLabel": {
+    "message": "Nome do ficheiro"
+  },
+  "filenameHelp": {
+    "message": "Variáveis: {author} {postId} {subreddit} {title} {n} {type} {date} {postDate}"
+  },
+  "subfolderLabel": {
+    "message": "Subpasta em Transferências"
+  },
+  "subfolderPlaceholder": {
+    "message": "ex.: Reddit/{subreddit}"
+  },
+  "zipLabel": {
+    "message": "Guardar galerias como ficheiro .zip"
+  },
+  "metadataLabel": {
+    "message": "Guardar um .json com título, autor e ligação"
+  },
+  "saveAsLabel": {
+    "message": "Perguntar onde guardar cada ficheiro"
+  },
+  "sectionHistory": {
+    "message": "Histórico"
+  },
+  "rememberLabel": {
+    "message": "Marcar publicações já transferidas"
+  },
+  "clearHistory": {
+    "message": "Limpar"
+  },
+  "historyCount": {
+    "message": "$P1$ publicação(ões) no histórico",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "sectionShortcut": {
+    "message": "Atalho de teclado"
+  },
+  "shortcutChange": {
+    "message": "Alterar"
+  },
+  "shortcutHelp": {
+    "message": "Transfere a publicação sob o cursor, ou a que está no meio do ecrã."
+  },
+  "shortcutNone": {
+    "message": "Não definido"
+  },
+  "sectionOther": {
+    "message": "Outros"
+  },
+  "alertsLabel": {
+    "message": "Mostrar mensagem quando uma transferência falhar"
+  },
+  "debugLabel": {
+    "message": "Registo de depuração na consola da página"
+  },
+  "resetDefaults": {
+    "message": "Repor predefinições"
+  },
+  "saved": {
+    "message": "Guardado"
+  }
+}
