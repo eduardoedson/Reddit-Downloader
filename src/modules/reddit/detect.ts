@@ -106,24 +106,54 @@ export function getPostInfo(post: HTMLElement): DomPostInfo {
   return { subreddit, title, createdUtc };
 }
 
+const MEDIA_DOMAIN = /(^|\.)(redd\.it|redditmedia\.com|imgur\.com|redgifs\.com|giphy\.com|streamable\.com)$/i;
+
+function hasMediaDomain(value: string | null | undefined): boolean {
+  if (!value) return false;
+  try {
+    return MEDIA_DOMAIN.test(new URL(value, 'https://www.reddit.com').hostname);
+  } catch {
+    return MEDIA_DOMAIN.test(value);
+  }
+}
+
 /**
  * Whether the post shows media, without fetching anything. Used by the
- * "only posts with media" mode.
+ * "only posts with media" mode. Embeds (RedGifs, Streamable, Imgur) are
+ * "link" posts whose player is drawn late or inside shadow DOM, so the link
+ * target and domain count as much as the markup.
  */
 export function postLooksLikeMedia(post: HTMLElement): boolean {
-  const type = (post.getAttribute('post-type') || '').toLowerCase();
-  if (type) {
-    if (['image', 'gallery', 'video', 'multi_media', 'gif'].includes(type)) return true;
-    if (type === 'text' && !post.querySelector('img[src*="redd.it"], figure')) return false;
-  }
   if (isOldReddit(post)) {
-    const domain = (post.getAttribute('data-domain') || '').toLowerCase();
-    if (/(^|\.)(redd\.it|imgur\.com|redgifs\.com|giphy\.com|streamable\.com)$/.test(domain)) return true;
-    if (domain === 'reddit.com' && post.getAttribute('data-is-gallery') === 'true') return true;
-    return !!post.querySelector('.expando video, .expando img, .media-gallery');
+    if (hasMediaDomain(post.getAttribute('data-domain')) || hasMediaDomain(post.getAttribute('data-url'))) return true;
+    if (post.getAttribute('data-is-gallery') === 'true') return true;
+    return !!post.querySelector('.expando video, .expando img, .media-gallery, .expando iframe');
+  }
+
+  const type = (post.getAttribute('post-type') || '').toLowerCase();
+  if (/image|gallery|video|gif|multi_media|embed/.test(type)) return true;
+  if (
+    hasMediaDomain(post.getAttribute('domain')) ||
+    hasMediaDomain(post.getAttribute('content-href')) ||
+    hasMediaDomain(post.getAttribute('url'))
+  ) {
+    return true;
   }
   return !!post.querySelector(
-    'shreddit-player, shreddit-player-2, gallery-carousel, video, iframe[src*="redgifs"], iframe[src*="streamable"], img[src*="i.redd.it"], img[src*="preview.redd.it"]',
+    [
+      'shreddit-player',
+      'shreddit-player-2',
+      'shreddit-embed',
+      'gallery-carousel',
+      'video',
+      'iframe[src*="redgifs"]',
+      'iframe[src*="streamable"]',
+      'iframe[src*="imgur"]',
+      'iframe[src*="giphy"]',
+      '[slot="post-media-container"] img',
+      'img[src*="i.redd.it"]',
+      'img[src*="preview.redd.it"]',
+    ].join(', '),
   );
 }
 

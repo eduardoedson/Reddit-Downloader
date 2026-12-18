@@ -35,6 +35,16 @@ describe('new Reddit (shreddit)', () => {
     expect(findActionBar(post)?.tagName).toBe('SHREDDIT-POST-ACTION-ROW');
   });
 
+  it('counts link posts to media hosts as media', () => {
+    expect(
+      postLooksLikeMedia(
+        html('<shreddit-post id="t3_rg" post-type="link" domain="redgifs.com" content-href="https://www.redgifs.com/watch/abc"></shreddit-post>'),
+      ),
+    ).toBe(true);
+    expect(postLooksLikeMedia(html('<shreddit-post id="t3_l" post-type="link" content-href="https://i.imgur.com/x.gifv"></shreddit-post>'))).toBe(true);
+    expect(postLooksLikeMedia(html('<shreddit-post id="t3_n" post-type="link" content-href="https://news.example.com/a"></shreddit-post>'))).toBe(false);
+  });
+
   it('treats text posts without images as no media', () => {
     expect(postLooksLikeMedia(html('<shreddit-post id="t3_x" post-type="text"></shreddit-post>'))).toBe(false);
   });

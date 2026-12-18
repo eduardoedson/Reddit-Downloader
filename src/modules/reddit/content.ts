@@ -33,6 +33,7 @@ import { filenameFor, folderFor, metadataFor, postBaseName } from './naming';
 import { postFromPayload, postMediaFromJson } from './parser';
 import type { RedditMediaItem, RedditPostMedia } from './types';
 import { needsResolution, originalImageUrl } from './urls';
+import contentCss from '../../content/content.css?raw';
 
 type TargetKind = 'post' | 'comment';
 
@@ -407,15 +408,102 @@ function createWrap(element: HTMLElement, kind: TargetKind, key: string): HTMLEl
   if (getSettings().rememberDownloads && isDownloaded(key)) markButtonDownloaded(btn);
   bindButton(btn, element, kind);
   wrap.appendChild(btn);
+  // The card is covered by a link to the post: keep clicks on the button.
+  for (const type of ['pointerdown', 'mousedown', 'mouseup', 'auxclick'] as const) {
+    wrap.addEventListener(type, (event) => event.stopPropagation());
+  }
+  liveWraps.add(wrap);
   return wrap;
 }
 
-function hasOwnButton(element: HTMLElement, kind: TargetKind): boolean {
+// Every button we created, including those inside Reddit's shadow roots,
+// which document.querySelectorAll cannot see.
+const liveWraps = new Set<HTMLElement>();
+
+function allWraps(): HTMLElement[] {
+  for (const wrap of liveWraps) if (!wrap.isConnected) liveWraps.delete(wrap);
+  return Array.from(liveWraps);
+}
+
+function ownWrap(element: HTMLElement, kind: TargetKind): HTMLElement | null {
   const selector = `.rdt-btn-wrap[data-rdt-kind="${kind}"]`;
-  const wraps = Array.from(element.querySelectorAll<HTMLElement>(selector));
-  if (kind === 'post') return wraps.length > 0;
+  const wraps = [
+    ...Array.from(element.querySelectorAll<HTMLElement>(selector)),
+    ...Array.from(element.shadowRoot?.querySelectorAll<HTMLElement>(selector) ?? []),
+  ];
+  if (kind === 'post') return wraps[0] ?? null;
   // Comments contain their replies: only a button outside them counts.
-  return wraps.some((wrap) => wrap.closest(COMMENT_SELECTOR) === element);
+  return wraps.find((wrap) => wrap.closest(COMMENT_SELECTOR) === element) ?? null;
+}
+
+function hasOwnButton(element: HTMLElement, kind: TargetKind): boolean {
+  return !!ownWrap(element, kind);
+}
+
+function ownButton(element: HTMLElement, kind: TargetKind): HTMLButtonElement | null {
+  return ownWrap(element, kind)?.querySelector<HTMLButtonElement>('.rdt-btn') ?? null;
+}
+
+/** Page styles do not reach into shadow roots: give each root its own copy. */
+function ensureShadowStyles(root: ShadowRoot): void {
+  if (root.querySelector('style[data-rdt-style]')) return;
+  const style = document.createElement('style');
+  style.dataset.rdtStyle = '1';
+  style.textContent = contentCss;
+  root.appendChild(style);
+}
+
+function isRendered(element: HTMLElement): boolean {
+  return element.getClientRects().length > 0;
+}
+
+/**
+ * The current layout draws the vote/comment/share row inside shreddit-post's
+ * shadow DOM. Try, in order: the slot of a light-DOM control shown in that
+ * row (share first), then the open shadow root next to share or comments.
+ * A slot only shows its content when the post's template renders it (the
+ * award slot is missing on some posts), so each place is checked before it
+ * is kept: an element in an unrendered slot has no layout boxes.
+ */
+function placeInShredditRow(post: HTMLElement, wrap: HTMLElement): string | null {
+  // A post that is not laid out (hidden route, collapsed) cannot be checked.
+  const verify = isRendered(post);
+  const keep = (place: string): string | null => {
+    if (!verify || isRendered(wrap)) return place;
+    wrap.remove();
+    wrap.removeAttribute('slot');
+    return null;
+  };
+
+  const slotted = Array.from(post.children).filter(
+    (child) => child !== wrap && /share|award|comment/i.test(child.getAttribute('slot') ?? ''),
+  );
+  slotted.sort((a, b) => Number(/share/i.test(b.getAttribute('slot')!)) - Number(/share/i.test(a.getAttribute('slot')!)));
+  debugLog('row slots', getPostId(post), slotted.map((child) => `${child.tagName.toLowerCase()}[slot=${child.getAttribute('slot')}]`));
+  for (const anchor of slotted) {
+    wrap.slot = anchor.getAttribute('slot')!;
+    anchor.after(wrap);
+    const placed = keep(`slot:${wrap.slot}`);
+    if (placed) return placed;
+  }
+
+  const root = post.shadowRoot;
+  if (!root) return null;
+  const controls = [
+    root.querySelector<HTMLElement>('slot[name*="share" i]'),
+    root.querySelector<HTMLElement>('[data-post-click-location="share"], shreddit-post-share-button'),
+    root.querySelector<HTMLElement>('[name="comments-action-button"], [data-post-click-location="comments-button"]'),
+  ].filter((control): control is HTMLElement => !!control);
+  for (const control of controls) {
+    // Controls are often wrapped in a tracker element: step out to the row's child.
+    let item: HTMLElement = control;
+    while (item.parentElement && item.parentElement.children.length === 1) item = item.parentElement;
+    ensureShadowStyles(root);
+    item.after(wrap);
+    const placed = keep('shadow');
+    if (placed) return placed;
+  }
+  return null;
 }
 
 function injectPostButton(post: HTMLElement): void {
@@ -427,11 +515,18 @@ function injectPostButton(post: HTMLElement): void {
   if (getSettings().buttonMode === 'media' && !postLooksLikeMedia(post)) return;
 
   const wrap = createWrap(post, 'post', postId);
+  const placed = post.matches('shreddit-post') ? placeInShredditRow(post, wrap) : null;
+  if (placed) {
+    debugLog('button placed', postId, placed);
+    return;
+  }
   const actionBar = findActionBar(post);
   if (actionBar) {
     insertIntoBar(actionBar, wrap);
+    debugLog('button placed', postId, 'action bar', actionBar);
     return;
   }
+  debugLog('button placed', postId, 'bottom bar (no action row found)', post);
   let bottom = post.querySelector<HTMLElement>(':scope > .rdt-bottom-bar');
   if (!bottom) {
     bottom = document.createElement('div');
@@ -468,7 +563,7 @@ function downloadTarget(target: { element: HTMLElement; kind: TargetKind } | nul
     notify(t('errorNoTarget'));
     return;
   }
-  const btn = target.element.querySelector<HTMLButtonElement>(`.rdt-btn-wrap[data-rdt-kind="${target.kind}"] .rdt-btn`);
+  const btn = ownButton(target.element, target.kind);
   const task = async () => {
     const data = await resolveTarget(target.element, target.kind);
     if (!data) {
@@ -530,7 +625,7 @@ async function bulkDownload(): Promise<void> {
 
   const worker = async () => {
     for (let post = queue.shift(); post; post = queue.shift()) {
-      const btn = post.querySelector<HTMLButtonElement>('.rdt-btn-wrap[data-rdt-kind="post"] .rdt-btn');
+      const btn = ownButton(post, 'post');
       if (btn) setButtonState(btn, 'loading');
       try {
         const data = await resolveTarget(post, 'post');
@@ -639,7 +734,8 @@ function onSettingsChanged(settings: Settings, previous: Settings): void {
   ) {
     return;
   }
-  document.querySelectorAll('.rdt-btn-wrap, .rdt-bottom-bar').forEach((element) => element.remove());
+  allWraps().forEach((wrap) => wrap.remove());
+  document.querySelectorAll('.rdt-bottom-bar').forEach((element) => element.remove());
   scheduleScan(0);
 }
 
@@ -647,7 +743,7 @@ function onSettingsChanged(settings: Settings, previous: Settings): void {
 // the buttons that are idle or marked here.
 function onHistoryChanged(): void {
   const remember = getSettings().rememberDownloads;
-  document.querySelectorAll<HTMLElement>('.rdt-btn-wrap[data-rdt-key]').forEach((wrap) => {
+  allWraps().forEach((wrap) => {
     const btn = wrap.querySelector<HTMLButtonElement>('.rdt-btn');
     if (!btn || btn.disabled || btn.classList.contains('rdt-btn--loading') || btn.classList.contains('rdt-btn--error')) return;
     if (remember && isDownloaded(wrap.dataset.rdtKey!)) markButtonDownloaded(btn);
